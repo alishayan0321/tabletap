@@ -13,17 +13,18 @@ The nine-step journey (from the v5 spec, §2.1) is what the delivered code imple
 3. If the table is `free` (or missing), it is reserved for this customer and a new visit, called a **seating**, is created. If this same customer already holds a valid seating at this table, the app resumes it instead of locking them out.
 4. The customer browses categories, searches the menu, opens an item sheet for size/milk/spice choices, note and quantity, and adds items to a cart that survives refresh.
 5. They press **Begin Order**, review the lines, optionally add a kitchen note, and press **Confirm & Send to Kitchen**. The order is saved once even with double taps, refresh, lost connection or retries (the design for this is in `sync.js`; offline Cloud retry is not verified here).
-6. The counter/kitchen page receives the order live and staff move it **Pending → Preparing → Ready → Served**.
+6. The counter and the kitchen display receive the order live; the cook moves it **Pending → Preparing → Ready** on the kitchen display, and counter staff mark it **Served** when it leaves the pass.
 7. The customer's page updates live and shows a visible **Ready** banner when the order is ready.
 8. The customer can place more orders in the same seating with **+ Order More**.
 9. When the customer leaves, staff press **Clear Table**. Unfinished orders are handled explicitly (**Cancel unfinished** by default, or **Mark as served**); the seating closes, the table becomes `free`, the customer sees **Thank You: Session Closed**, and a refresh does not silently re-reserve.
 
-**Two pages, one data layer**
+**Three pages, one data layer**
 
 | Page | URL (local) | Who uses it |
 |---|---|---|
 | Customer page (`index.html` + `customer.js`) | `http://localhost:8000/?table=4` | Guest: table picker, menu, cart, review sheet, live order tracker, waiter call, session-closed view. |
 | Counter page (`counter.html` + `counter.js`) | `http://localhost:8000/counter.html` | Staff: sign-in, KPIs, table cards, three-column kitchen board, history/CSV export, waiter alerts, Clear Table dialog, NFC URL helper. |
+| Kitchen display (`kitchen.html` + `kitchen.js`) | `http://localhost:8000/kitchen.html` | Cook: unlock with the same staff sign-in, large live tickets in New / Preparing / Ready columns, Start Preparing / Mark Ready buttons, timers, new-order chime toggle, and a "To prepare now" list that adds up dishes across tables. No money, table clearing or history on this screen. Open it from the counter's **Kitchen display** button or directly by URL. |
 
 **Two modes — know which one you are demoing**
 
@@ -37,7 +38,8 @@ Product files (the static site):
 | File | Role |
 |---|---|
 | `index.html` | Customer page skeleton: file:// guard, picker, in-use, closed and error views, session view, item sheet, review sheet; loads `customer.js` as a module. |
-| `counter.html` | Counter page shell: file:// guard, staff login view, KPIs, tables grid, kitchen board columns, history, and dialogs for orders, Clear Table, cancel and NFC URLs; loads `counter.js`. |
+| `counter.html` | Counter page shell: file:// guard, staff login view, KPIs, tables grid, kitchen board columns, history, and dialogs for orders, Clear Table, cancel and NFC URLs; loads `counter.js`. Its topbar also links to the kitchen display. |
+| `kitchen.html` | Kitchen display shell: file:// guard, unlock view, error view, summary counts, prep list, three ticket columns (New, Preparing, Ready) and their narrow-screen tabs; loads `kitchen.js`. |
 | `styles.css` | Shared dark "liquid glass" design system: colours, spacing, component styles, responsive layout, focus and reduced-motion rules. No app logic. |
 | `config.js` | Data only: exports `CONFIG` (brand, currency, table count, timing, tax, Local counter PIN, Firebase web settings). Imports nothing. |
 | `menu-data.js` | Data and lookups: 4 categories, 18 items, 3 modifier groups, `getMenuItemById`, `getModifierGroup`, `getDefaultModifiers`. Imports nothing. |
@@ -45,6 +47,7 @@ Product files (the static site):
 | `sync.js` | The sync layer: the only module that touches `localStorage`, Web Locks, `BroadcastChannel`, Firebase Auth and Firebase Database. Exports `initSync`, `getSyncMode`, `getCurrentIdentity`, `createOrderKey`, `allocateOrderNumber`, `reserveTable`, `touchTable`, `submitOrder`, `setOrderStatus`, `requestWaiter`, `acknowledgeWaiter`, `beginClearTable`, `finishClearTable`, `watchTables`, `watchOrders`, `watchConnection`, `loginStaff`, `logoutStaff`, `verifyStaff`, `getServerNow`, `getOrder`, `resetLocalData`, and the `saveCart` / `loadCart` / `clearCart` / `savePendingSubmission` / `loadPendingSubmission` / `clearPendingSubmission` helpers. Never touches the DOM. |
 | `customer.js` | Customer behaviour: entry/resume/closed logic, menu rendering, item sheet, cart, review sheet, exactly-once submission with verify-and-retry, live tracker, Ready banner/chime toggle, waiter buttons. |
 | `counter.js` | Counter behaviour: staff sign-in/logout, live KPIs and table cards, kitchen tickets with timers, verified-total flags, history and CSV export, Clear Table and cancel dialogs, waiter acknowledge, NFC URL dialog. |
+| `kitchen.js` | Kitchen display behaviour: same staff sign-in/logout through `sync.js` (the counter role), live tickets with timers, Start Preparing and Mark Ready only, aggregated "To prepare now" list, optional chime for new orders. Imports `config.js`, `menu-data.js` (for default modifier options), `utils.js` and `sync.js`; never touches storage or Firebase itself. |
 | `vercel.json` | Vercel static-site config: `cleanUrls: true` and two security headers on every path. |
 | `database.rules.json` | Realtime Database Security Rules: deny by default, with explicit shapes and permissions for `/tables`, `/orders`, `/meta/orderCounter` and `/staff`. Also declares `.indexOn: ["sessionId"]` on `/orders`. |
 | `README.md` | This guide. |
@@ -59,6 +62,7 @@ Non-product documents and tooling (not part of the app; neither page loads them)
 | `contract_notes_architect.md` | Architect review notes on the lead-authored contract: spec tensions, corrections (N1–N8) and missing items (M1–M6), written before the final files existed. |
 | `tests/serve.mjs` | Tiny dependency-free static file server, exported `startServer(port, root)` and CLI `node tests/serve.mjs 8000`. Tooling only. |
 | `tests/e2e-smoke.mjs` | Lead's Local Mode end-to-end smoke test in headless Chrome (Playwright). Tooling only. |
+| `tests/kitchen.test.mjs` | Kitchen display smoke test in headless Chrome: live tickets, status buttons, customer sync, prep totals, timers, tabs, counter link. Tooling only. |
 | `reports/` | Directory for tester/hunter reports written separately; at the time of writing it contains only a stub index. Not product code. |
 
 ## 3. Running locally
@@ -80,6 +84,7 @@ Then open, in the **same browser profile**:
 
 - Customer: `http://localhost:8000/?table=4`
 - Counter: `http://localhost:8000/counter.html` — under Local Mode with the shipped `COUNTER_PIN: ""` just press **Enter Counter**, no email or PIN needed.
+- Kitchen display: `http://localhost:8000/kitchen.html` — on the same browser profile with `COUNTER_PIN: ""` press **Enter Kitchen**, or use the counter's **Kitchen display** button. It shares the counter's staff flag in Local Mode.
 - A second customer on the same table: `http://localhost:8000/?table=4&as=guest2` — shows "Table 4 is currently in use". (Any short suffix matching `[A-Za-z0-9_-]{1,24}` acts as a separate Local guest; it is ignored in Cloud Mode.)
 - Missing or invalid `?table=` (for example no query, `?table=99`, `?table=abc`, `?table=-1`, `?table=4.5`) shows the **"Which table are you at?"** picker; choosing a table navigates to `?table=N`.
 
@@ -251,6 +256,7 @@ Additional things that are honest about **this build and this environment**:
 - **Cloud Mode live behaviour is unverified.** No Firebase project was created; Cloud Mode was never started against a real database, so anonymous auth, staff email/password login, transactions, server timestamps, cross-device live sync, offline/timeout recovery (T16) and the clear race were not executed. `database.rules.json` was JSON-validated and manually traced only; it was never run in the Firebase emulator or Rules Playground, so T17/T18 are **not** claimed as passed. The SDK CDN URL is pinned (`11.10.0`) and its reachability was checked in planning, but the dynamic import path was not exercised in the recorded tests.
 - **NFC hardware is untested.** NTAG215 tags were ordered and had not arrived when this was written. No tag was written; T22 is pending Ali's real-device test.
 - **Sound is not verified by ear.** The Web Audio chime was checked only for no-throw behaviour and initial-load silence logic in automated runs; actual audibility depends on the device, volume, browser gesture policy and cannot be confirmed headlessly. Never make the demo depend on it.
+- **The kitchen display is verified in Local Mode only.** `tests/kitchen.test.mjs` (56 checks, real headless Chrome) covers one browser profile: live tickets arriving from a customer tab, Start Preparing / Mark Ready updating the customer tracker, the aggregated prep list, timers turning amber and red, narrow-screen tabs, sign-out, and the counter's Kitchen display link. Cloud Mode is **not** run against Firebase: the page uses the counter role and requires staff email sign-in, same as the counter. On two separate devices Local Mode does not sync; the cook screen only shares live data with the counter and customers when Cloud Mode is configured. The kitchen display intentionally has no Serve or Cancel action — serving a Ready order and clearing tables remain on the counter page, and the counter's own kitchen board still works.
 - **Vercel deployment was not performed here.** `vercel.json` is written and valid; the live domain, headers and clean URLs have not been observed in this environment.
 - **Tests cover only part of the acceptance table.** The recorded headless run exercises the Local Mode core flow on one desktop-class browser engine (Chrome, mobile viewport emulation). It is not a pass for Cloud Mode, real NFC, real spreadsheet export opening, or full keyboard-only/reduced-motion accessibility. Tester and hunter reports are being produced separately and may add evidence; where they do, those reports (not this summary) are authoritative.
 
@@ -272,6 +278,18 @@ node tests/e2e-smoke.mjs
 The script prints one `PASS`/`FAIL` line per check and ends with `SUMMARY: N passed, F failed` (exit code 1 on any failure). It contains **37 checks**. **Recorded result: the lead's Gate 4 run reported `37 passed, 0 failed`** for the Local Mode flow. This README did not re-run the test; the result is reported as recorded. The test is Local Mode only and does not touch Firebase or NFC.
 
 To explore by hand instead, serve the folder with `python -m http.server 8000` or `node tests/serve.mjs 8000` and open the URLs in §3. `node tests/serve.mjs` has no dependencies and is what the recorded smoke runs used.
+
+### Kitchen display smoke (`tests/kitchen.test.mjs`)
+
+Added after the v5 build. Run it the same way; it contains **56 checks** and prints `SUMMARY: N passed, F failed`.
+
+```powershell
+node tests/kitchen.test.mjs
+```
+
+It drives real headless Chrome in Local Mode: unlocks `kitchen.html`, places two customer orders in separate tabs, checks live arrival in New, item/option/note display, the aggregated "To prepare now" list (3× Flat White across Tables 4 and 5; default options hidden), Start Preparing → customer tracker updates, Mark Ready → customer ready banner, prep list dropping Ready orders, the summary counts, the per-second timer, amber at 7 minutes and red at 11 minutes on a backdated test order, the chime toggle state, narrow-screen column tabs, serving from the counter clearing the kitchen's Ready column live, sign-out returning to unlock, and a 1920×1080 readability probe. **Result on this machine: 56 passed, 0 failed.** Not covered: Cloud Mode, sound audibility, real kitchen hardware.
+
+Regression re-runs after this change (Local Mode, same machine): `e2e-smoke` 37/37, `t1-flow` 172/172, `h1-race` 182/182, `h2-security` 183/183, `h4-ux` 192 pass + the pre-existing dialog Tab-cycle FAIL. `h3-network` shows 156 pass / 3 not run / 5 limitations and one failing check (`scenario completed without an unexpected throw [page.click: Timeout 30000ms exceeded]`), which reproduces identically on a clean checkout of commit `98b3047` without these changes.
 
 ### Acceptance test table T01–T24 (final, after tester + hunter runs)
 

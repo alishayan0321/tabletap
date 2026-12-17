@@ -58,11 +58,18 @@
       <span class="view-emoji" aria-hidden="true">🙏</span>
       <h1 id="closed-title" class="section-title">Thank You: Session Closed</h1>
       <p id="closed-subtitle" class="muted">Your visit at this table has ended. Your bill is settled with staff.</p>
+      <p id="closed-message" class="error-text" role="status" aria-live="polite" hidden></p>
       <button type="button" id="btn-start-new-order" class="btn btn-primary btn-block">Start New Order</button>
     </section>
 
     <!-- Loading note: tiny status line while the table state is being read. -->
     <p id="view-loading" class="muted loading-note" role="status" hidden>Setting your table…</p>
+
+    <!-- Entry error: reserving a table failed (for example a timeout). It is not the corrupt-data or cloud-failure view. -->
+    <section id="entry-error" class="section entry-error glass-panel" role="alert" hidden>
+      <p id="entry-error-text" class="error-text"></p>
+      <button type="button" id="btn-entry-retry" class="btn btn-primary btn-block">Try again</button>
+    </section>
 
     <!-- Session view: the main ordering screen for an active seating. -->
     <main id="view-session" hidden>

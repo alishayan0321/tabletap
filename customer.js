@@ -1531,7 +1531,17 @@ function wireStaticListeners() {
     runEntryFlow();
   });
   on("btn-pick-another", "click", function pickAnother() {
-    window.location.href = "./";
+    // T1 O-01: the picker goes to the SAME customer. Dropping ?as=guest2 here made the guest's browser
+    // fall back to the default identity and silently resume the owner's session — so keep the suffix.
+    const params = new URLSearchParams(window.location.search);
+    const asSuffix = params.get("as");
+    let target = "./";
+    if (asSuffix) {
+      const next = new URLSearchParams();
+      next.set("as", asSuffix);
+      target = "./?" + next.toString();
+    }
+    window.location.href = target;
   });
   on("btn-start-new-order", "click", async function startNew() {
     // Explicit user action: forget the ended visit hint and reserve a fresh seating.

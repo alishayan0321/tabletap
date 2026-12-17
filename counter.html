@@ -9,20 +9,19 @@
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&family=JetBrains+Mono:wght@400;500;700&display=swap" rel="stylesheet">
   <link rel="stylesheet" href="./styles.css">
-  <!-- Shown only when this page is opened straight from disk (ES modules need a small web server). -->
-  <script>
-    if (location.protocol === "file:") {
-      var warning = document.getElementById("file-warning");
-      if (warning) { warning.hidden = false; }
-    }
-  </script>
 </head>
 <body>
-  <!-- File-guard warning: hidden over HTTP/HTTPS; the tiny script in <head> reveals it for file:// -->
+  <!-- File-guard warning: hidden over HTTP/HTTPS; the tiny plain script after it reveals it for file:// -->
   <div id="file-warning" class="file-warning" hidden role="alert">
     <strong>Open this page through a small web server, not by double-clicking the file.</strong>
-    <span>In the project folder run <code>python -m http.server 8000</code>, then open <code>http://localhost:8000/counter.html</code> in your browser. The counter page is at <code>http://localhost:8000/counter.html</code>.</span>
+    <span>In the project folder run <code>python -m http.server 8000</code>, then open <code>http://localhost:8000/counter.html</code> in your browser. The customer page is at <code>http://localhost:8000/?table=1</code>.</span>
   </div>
+  <script>
+    // The warning div sits above this script, so the element exists by the time this runs.
+    if (location.protocol === "file:") {
+      document.getElementById("file-warning").hidden = false;
+    }
+  </script>
 
   <div id="counter-app" class="app-shell counter-shell">
 

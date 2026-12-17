@@ -839,7 +839,9 @@ function updateLiveTimers(now) {
     if (staleEl) staleEl.hidden = !isStaleReservation(table, state.orders, now);
     const waiterWhen = card.querySelector(".waiter-when");
     if (waiterWhen) {
-      const requestedAt = Number(card.getAttribute("data-requested-at"));
+      const waiterEl = waiterWhen.closest(".waiter-call");
+      const rawRequestedAt = waiterEl ? waiterEl.getAttribute("data-requested-at") : null;
+      const requestedAt = rawRequestedAt === null || rawRequestedAt === "" ? NaN : Number(rawRequestedAt);
       const waitText = Number.isFinite(requestedAt) ? formatElapsed(now - requestedAt) : "0:00";
       if (waiterWhen.textContent !== waitText) waiterWhen.textContent = waitText;
     }

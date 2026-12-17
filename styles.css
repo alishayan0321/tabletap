@@ -758,6 +758,8 @@ code, pre, kbd, samp { font-family: var(--font-mono); }
 .order-card-head { display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap; }
 .order-card-id { font-family: var(--font-mono); font-weight: 700; font-size: 1rem; letter-spacing: 0.01em; color: var(--text); font-variant-numeric: tabular-nums; }
 .order-card-total { font-family: var(--font-mono); font-weight: 600; font-size: 0.86rem; color: var(--text-soft); margin-left: auto; font-variant-numeric: tabular-nums; }
+.order-card-status { flex: 0 0 auto; }
+.order-card-items .line-name { min-width: 0; overflow-wrap: anywhere; }
 
 .order-steps {
   display: grid;

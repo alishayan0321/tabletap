@@ -107,9 +107,8 @@ function setHidden(id, hidden) {
 function showView(viewId) {
   const views = ["view-picker", "view-in-use", "view-closed", "view-session"];
   for (const id of views) setHidden(id, id !== viewId);
-  setHidden("view-loading", viewId !== "view-loading" && viewId !== "view-session" ? true : false);
+  setHidden("view-loading", true);
   if (viewId !== "view-session") {
-    setHidden("view-loading", true);
     setHidden("cart-bar", true);
     setHidden("view-session", true);
   } else {

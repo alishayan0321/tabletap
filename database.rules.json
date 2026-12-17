@@ -1,0 +1,167 @@
+{
+  "rules": {
+    ".read": false,
+    ".write": false,
+    "staff": {
+      ".read": false,
+      ".write": false,
+      "$uid": {
+        ".read": "auth != null && auth.uid === $uid",
+        ".write": false,
+        ".validate": "newData.isBoolean()"
+      }
+    },
+    "meta": {
+      ".read": "auth != null",
+      ".write": false,
+      "orderCounter": {
+        ".write": "auth != null && newData.isNumber() && newData.val() % 1 === 0 && (data.exists() ? (data.isNumber() && newData.val() === data.val() + 1) : newData.val() === 1001)",
+        ".validate": "newData.isNumber() && newData.val() % 1 === 0 && newData.val() >= 1001"
+      }
+    },
+    "tables": {
+      ".read": "auth != null",
+      ".write": false,
+      "$tableId": {
+        ".write": "auth != null && $tableId.matches(/^t([1-9]|1[0-2])$/) && (root.child('staff').child(auth.uid).val() === true || ((!data.exists() || data.child('status').val() === 'free') && newData.child('status').val() === 'reserved' && newData.child('sessionId').val() === auth.uid && newData.child('seatingId').isString() && newData.child('seatingId').val().length > 0 && newData.child('seatingId').val().length <= 128 && newData.child('reservedAt').val() === now && newData.child('lastActivityAt').val() === now && !newData.child('waiter').exists() && newData.hasChildren(['status','sessionId','seatingId','reservedAt','lastActivityAt'])) || (data.exists() && data.child('status').val() === 'reserved' && data.child('sessionId').val() === auth.uid && data.child('seatingId').isString() && data.child('seatingId').val().length > 0 && data.child('lastActivityAt').isNumber() && now - data.child('lastActivityAt').val() <= 10800000 && ((newData.child('lastActivityAt').val() === now && newData.child('status').val() === data.child('status').val() && newData.child('sessionId').val() === data.child('sessionId').val() && newData.child('seatingId').val() === data.child('seatingId').val() && newData.child('reservedAt').val() === data.child('reservedAt').val() && newData.child('waiter/type').val() === data.child('waiter/type').val() && newData.child('waiter/requestedAt').val() === data.child('waiter/requestedAt').val() && newData.child('waiter/acknowledgedAt').val() === data.child('waiter/acknowledgedAt').val()) || ((newData.child('waiter/type').val() === 'water' || newData.child('waiter/type').val() === 'bill' || newData.child('waiter/type').val() === 'napkins' || newData.child('waiter/type').val() === 'help') && newData.child('waiter/requestedAt').isNumber() && newData.child('waiter/requestedAt').val() === now && !newData.child('waiter/acknowledgedAt').exists() && (!data.child('waiter/requestedAt').exists() || now - data.child('waiter/requestedAt').val() >= 30000) && newData.child('status').val() === data.child('status').val() && newData.child('sessionId').val() === data.child('sessionId').val() && newData.child('seatingId').val() === data.child('seatingId').val() && newData.child('reservedAt').val() === data.child('reservedAt').val() && newData.child('lastActivityAt').val() === data.child('lastActivityAt').val()))))",
+        ".validate": "newData.hasChildren(['status']) && $tableId.matches(/^t([1-9]|1[0-2])$/)",
+        "status": {
+          ".validate": "newData.isString() && (newData.val() === 'free' || newData.val() === 'reserved' || newData.val() === 'clearing')"
+        },
+        "sessionId": {
+          ".validate": "newData.isString() && newData.val().length > 0 && newData.val().length <= 128"
+        },
+        "seatingId": {
+          ".validate": "newData.isString() && newData.val().length > 0 && newData.val().length <= 128"
+        },
+        "reservedAt": {
+          ".validate": "newData.isNumber() && newData.val() >= 0 && newData.val() % 1 === 0"
+        },
+        "lastActivityAt": {
+          ".validate": "newData.isNumber() && newData.val() >= 0 && newData.val() % 1 === 0"
+        },
+        "waiter": {
+          ".validate": "newData.hasChildren(['type','requestedAt'])",
+          "type": {
+            ".validate": "newData.isString() && (newData.val() === 'water' || newData.val() === 'bill' || newData.val() === 'napkins' || newData.val() === 'help')"
+          },
+          "requestedAt": {
+            ".validate": "newData.isNumber() && newData.val() >= 0 && newData.val() % 1 === 0"
+          },
+          "acknowledgedAt": {
+            ".validate": "newData.isNumber() && newData.val() >= 0 && newData.val() % 1 === 0"
+          },
+          "$other": {
+            ".validate": false
+          }
+        },
+        "$other": {
+          ".validate": false
+        }
+      }
+    },
+    "orders": {
+      ".read": "auth != null && (root.child('staff').child(auth.uid).val() === true || (query.orderByChild === 'sessionId' && query.equalTo === auth.uid))",
+      ".write": false,
+      ".indexOn": ["sessionId"],
+      "$orderKey": {
+        ".read": "auth != null && (root.child('staff').child(auth.uid).val() === true || data.child('sessionId').val() === auth.uid || !data.exists())",
+        ".write": "auth != null && !data.exists() && $orderKey.matches(/^[A-Za-z0-9_-]{1,64}$/) && newData.hasChildren(['orderKey','orderId','tableId','sessionId','seatingId','status','items','subtotal','taxAmount','total','kitchenNote','createdAt','updatedAt']) && !newData.child('servedAt').exists() && !newData.child('cancelledAt').exists() && newData.child('orderKey').val() === $orderKey && newData.child('sessionId').val() === auth.uid && newData.child('status').val() === 'pending' && newData.child('tableId').isString() && newData.child('tableId').val().matches(/^t([1-9]|1[0-2])$/) && root.child('tables').child(newData.child('tableId').val()).child('status').val() === 'reserved' && root.child('tables').child(newData.child('tableId').val()).child('sessionId').val() === auth.uid && root.child('tables').child(newData.child('tableId').val()).child('seatingId').val() === newData.child('seatingId').val() && root.child('tables').child(newData.child('tableId').val()).child('lastActivityAt').isNumber() && now - root.child('tables').child(newData.child('tableId').val()).child('lastActivityAt').val() <= 10800000",
+        "orderKey": {
+          ".validate": "$orderKey.matches(/^[A-Za-z0-9_-]{1,64}$/) && newData.isString() && newData.val() === $orderKey"
+        },
+        "orderId": {
+          ".validate": "newData.isString() && newData.val().matches(/^TT-[0-9]{4,16}$/)"
+        },
+        "tableId": {
+          ".validate": "newData.isString() && newData.val().matches(/^t([1-9]|1[0-2])$/)"
+        },
+        "sessionId": {
+          ".validate": "newData.isString() && newData.val() === auth.uid"
+        },
+        "seatingId": {
+          ".validate": "newData.isString() && newData.val().length > 0 && newData.val().length <= 128"
+        },
+        "status": {
+          ".write": "auth != null && root.child('staff').child(auth.uid).val() === true && ((data.val() === 'pending' && (newData.val() === 'preparing' || newData.val() === 'cancelled' || newData.val() === 'served')) || (data.val() === 'preparing' && (newData.val() === 'ready' || newData.val() === 'cancelled' || newData.val() === 'served')) || (data.val() === 'ready' && (newData.val() === 'served' || newData.val() === 'cancelled')))",
+          ".validate": "newData.isString() && (newData.val() === 'pending' || newData.val() === 'preparing' || newData.val() === 'ready' || newData.val() === 'served' || newData.val() === 'cancelled')"
+        },
+        "items": {
+          ".validate": "newData.hasChildren()",
+          "$item": {
+            ".validate": "newData.hasChildren(['itemId','name','basePrice','unitPrice','qty'])",
+            "itemId": {
+              ".validate": "newData.isString() && newData.val().length > 0 && newData.val().length <= 64"
+            },
+            "name": {
+              ".validate": "newData.isString() && newData.val().length > 0 && newData.val().length <= 120"
+            },
+            "basePrice": {
+              ".validate": "newData.isNumber() && newData.val() % 1 === 0 && newData.val() >= 0"
+            },
+            "unitPrice": {
+              ".validate": "newData.isNumber() && newData.val() % 1 === 0 && newData.val() >= 0"
+            },
+            "qty": {
+              ".validate": "newData.isNumber() && newData.val() % 1 === 0 && newData.val() >= 1 && newData.val() <= 20"
+            },
+            "modifiers": {
+              ".validate": "newData.hasChildren()",
+              "$modifier": {
+                ".validate": "newData.hasChildren(['group','choice','priceDelta'])",
+                "group": {
+                  ".validate": "newData.isString() && newData.val().length > 0 && newData.val().length <= 32"
+                },
+                "choice": {
+                  ".validate": "newData.isString() && newData.val().length > 0 && newData.val().length <= 64"
+                },
+                "priceDelta": {
+                  ".validate": "newData.isNumber() && newData.val() % 1 === 0 && newData.val() >= 0"
+                },
+                "$other": {
+                  ".validate": false
+                }
+              }
+            },
+            "note": {
+              ".validate": "newData.isString() && newData.val().length <= 100"
+            },
+            "$other": {
+              ".validate": false
+            }
+          }
+        },
+        "subtotal": {
+          ".validate": "newData.isNumber() && newData.val() % 1 === 0 && newData.val() >= 0"
+        },
+        "taxAmount": {
+          ".validate": "newData.isNumber() && newData.val() % 1 === 0 && newData.val() >= 0"
+        },
+        "total": {
+          ".validate": "newData.isNumber() && newData.val() % 1 === 0 && newData.val() >= 0"
+        },
+        "kitchenNote": {
+          ".validate": "newData.isString() && newData.val().length <= 200"
+        },
+        "createdAt": {
+          ".validate": "newData.isNumber() && newData.val() === now"
+        },
+        "updatedAt": {
+          ".write": "auth != null && root.child('staff').child(auth.uid).val() === true",
+          ".validate": "newData.isNumber() && newData.val() === now"
+        },
+        "servedAt": {
+          ".write": "auth != null && root.child('staff').child(auth.uid).val() === true",
+          ".validate": "newData.isNumber() && newData.val() === now"
+        },
+        "cancelledAt": {
+          ".write": "auth != null && root.child('staff').child(auth.uid).val() === true",
+          ".validate": "newData.isNumber() && newData.val() === now"
+        },
+        "$other": {
+          ".validate": false
+        }
+      }
+    }
+  }
+}

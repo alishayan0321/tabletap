@@ -28,6 +28,7 @@ import {
   unitPrice,
   calculateTotals,
   getSeatingOrders,
+  deriveTableStatus,
   isSeatingExpired,
   createEl,
   clearEl
@@ -53,7 +54,10 @@ import {
   clearCart,
   savePendingSubmission,
   loadPendingSubmission,
-  clearPendingSubmission
+  clearPendingSubmission,
+  saveUiHint,
+  loadUiHint,
+  clearUiHint as clearStoredUiHint
 } from "./sync.js";
 
 /* ---------- Module state ---------- */
@@ -131,27 +135,19 @@ function tableLabel(tableId) {
   return n === null ? "Table" : "Table " + n;
 }
 
-// Returns the local-seating UI hint stored in sessionStorage (never identity or cart data).
+// Returns the last-visit UI hint for this identity (owned by sync.js, which is the only storage writer).
 function getUiHint() {
-  try {
-    const raw = window.sessionStorage.getItem("tabletap:ui:lastSeating");
-    if (!raw) return null;
-    const parsed = JSON.parse(raw);
-    if (parsed && typeof parsed.tableId === "string" && typeof parsed.seatingId === "string") return parsed;
-  } catch (error) { /* hint only — ignore unreadable storage */ }
-  return null;
+  return loadUiHint();
 }
 
-// Saves the non-authoritative "last seating this tab visited" hint so refresh after clear shows Closed.
+// Saves the non-authoritative "last seating this browser visited" hint so refresh after Clear shows Closed.
 function setUiHint(tableId, seatingId) {
-  try {
-    window.sessionStorage.setItem("tabletap:ui:lastSeating", JSON.stringify({ tableId: tableId, seatingId: seatingId }));
-  } catch (error) { /* ignore */ }
+  saveUiHint({ tableId: tableId, seatingId: seatingId });
 }
 
 // Removes the last-seating hint (used when the guest explicitly starts a new order).
 function clearUiHint() {
-  try { window.sessionStorage.removeItem("tabletap:ui:lastSeating"); } catch (error) { /* ignore */ }
+  clearStoredUiHint();
 }
 
 // Generates an opaque seating id for a fresh visit.
@@ -574,17 +570,28 @@ function refreshSessionFromSnapshot() {
   refreshSessionExpiryUI();
 }
 
-// The table was cleared or released while the customer page is open: show Closed and clear stale saved data.
+// The table was cleared or released while the customer page is open: close any sheet, show Closed, drop stale data.
 function handleSeatingEndedWhileOpen() {
   const oldSeating = state.seatingId;
   discardStaleLocalData(oldSeating);
   state.cart = [];
   state.pending = null;
   state.sending = false;
+  state.confirmedAbsent = false;
   state.seatingId = null;
+  // A modal sheet must not stay open over the Closed view, and its buttons must stop doing anything.
+  const reviewSheet = byId("review-sheet");
+  if (reviewSheet && reviewSheet.open) reviewSheet.close();
+  const itemSheet = byId("item-sheet");
+  if (itemSheet && itemSheet.open) itemSheet.close();
+  const confirm = byId("btn-confirm-send");
+  if (confirm) confirm.disabled = true;
+  const retry = byId("btn-retry-send");
+  if (retry) retry.disabled = true;
   renderMenu();
   renderCartBar();
-  clearEl(byId("tracker-list") || document.createElement("div"));
+  const trackerHost = byId("tracker-list");
+  if (trackerHost) clearEl(trackerHost);
   if (oldSeating) setUiHint(state.tableId, oldSeating);
   showClosedView();
 }
@@ -606,6 +613,10 @@ function refreshSessionExpiryUI() {
   if (confirm) confirm.disabled = state.expired || state.sending || Boolean(state.pending && state.pending.frozen);
   const retry = byId("btn-retry-send");
   if (retry && !retry.hidden) retry.disabled = state.expired || state.sending;
+  // Waiter requests are pointless once the seating has expired: keep the buttons visibly disabled.
+  for (const waiterButton of document.querySelectorAll("#waiter-buttons button")) {
+    waiterButton.disabled = state.expired;
+  }
   // Refresh any review steppers currently rendered.
   const sheet = byId("review-sheet");
   if (sheet && sheet.open && !(state.pending && state.pending.frozen)) renderReviewLines();
@@ -622,20 +633,14 @@ function renderAll() {
 
 /* ---------- Header status & timers ---------- */
 
-// Renders table number and derived status badge in the header.
+// Renders table number and derived status badge in the header (status comes from the shared pure helper).
 function renderHeaderStatus() {
   setText("header-table", tableLabel(state.tableId));
   if (!state.tables || !state.tableId) return;
   const table = state.tables[state.tableId];
   const badge = byId("header-status-badge");
   if (!badge) return;
-  const orders = getSeatingOrders(state.orders, state.tableId, state.seatingId);
-  let status = "reserved";
-  if (table.status === "clearing") status = "clearing";
-  else if (table.status === "free") status = "free";
-  else if (orders.some(function isPending(o) { return o.status === "pending"; })) status = "pending";
-  else if (orders.some(function isPreparing(o) { return o.status === "preparing"; })) status = "preparing";
-  else if (orders.some(function isReady(o) { return o.status === "ready"; })) status = "ready";
+  const status = deriveTableStatus(table, state.orders);
   const labels = { free: "Free", reserved: "Reserved", pending: "Pending", preparing: "Preparing", ready: "Ready", clearing: "Clearing" };
   badge.dataset.status = status;
   badge.textContent = labels[status] || status;
@@ -1034,9 +1039,13 @@ function openReviewSheet() {
     setHidden("btn-retry-send", false);
     const confirm = byId("btn-confirm-send");
     if (confirm) { confirm.hidden = true; confirm.disabled = true; state.sending = false; }
-    const retry = byId("btn-retry-send");
-    if (retry) { retry.hidden = false; retry.disabled = state.expired || state.sending; retry.textContent = "Retry"; }
-    setReviewError("Not confirmed yet");
+    const retryButton = byId("btn-retry-send");
+    if (retryButton) { retryButton.hidden = false; retryButton.disabled = state.expired || state.sending; retryButton.textContent = "Retry"; }
+    if (state.confirmedAbsent) {
+      setReviewError("");
+    } else {
+      setReviewError("Not confirmed yet");
+    }
     return;
   }
 

@@ -2285,3 +2285,44 @@ export function clearPendingSubmission(sessionId, seatingId) {
   if (!ownsStorageSlot(sessionId, seatingId)) return false;
   return storageRemove(pendingStorageKey(sessionId, seatingId));
 }
+
+// ---------------------------------------------------------------------------
+// Non-authoritative UI hint (which seating this browser last visited at a table)
+// Kept inside sync.js because only this module may touch browser storage (§7.1).
+// It never holds identity or cart data: it only lets a refresh after staff Clear
+// show "Session Closed" instead of silently reserving the table again (§11, T12).
+// ---------------------------------------------------------------------------
+
+// Builds the storage key for this customer identity's UI hint.
+function uiHintStorageKey() {
+  return "tabletap:v1:ui:" + String(identity.sessionId);
+}
+
+// Saves { tableId, seatingId } as the last-visit hint for the current identity; ignores junk input.
+export function saveUiHint(hint) {
+  if (identity.sessionId === null) return false;
+  if (!isPlainObject(hint)) return false;
+  if (typeof hint.tableId !== "string" || typeof hint.seatingId !== "string") return false;
+  return storageSet(uiHintStorageKey(), JSON.stringify({ tableId: hint.tableId, seatingId: hint.seatingId }));
+}
+
+// Loads the last-visit hint for the current identity, or null when absent/unreadable.
+export function loadUiHint() {
+  if (identity.sessionId === null) return null;
+  const raw = storageGet(uiHintStorageKey());
+  if (raw === null) return null;
+  try {
+    const parsed = JSON.parse(raw);
+    if (!isPlainObject(parsed)) return null;
+    if (typeof parsed.tableId !== "string" || typeof parsed.seatingId !== "string") return null;
+    return { tableId: parsed.tableId, seatingId: parsed.seatingId };
+  } catch (error) {
+    return null;
+  }
+}
+
+// Removes the last-visit hint for the current identity.
+export function clearUiHint() {
+  if (identity.sessionId === null) return false;
+  return storageRemove(uiHintStorageKey());
+}

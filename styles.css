@@ -1,7 +1,7 @@
-/* ==========================================================================
-   TableTap — styles.css (B5 Design)
+﻿/* ==========================================================================
+   TableTap â€” styles.css (B5 Design)
    Dark-only liquid-glass surfaces with light neumorphic depth.
-   Styles the class vocabulary frozen in contract.md §9 plus the element ids
+   Styles the class vocabulary frozen in contract.md Â§9 plus the element ids
    and data-attributes used by index.html / counter.html and customer.js /
    counter.js. No external images: gradients, shadows and blur only.
    ========================================================================== */
@@ -76,7 +76,7 @@
   --font-ui: "Plus Jakarta Sans", system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
   --font-mono: "JetBrains Mono", ui-monospace, "Cascadia Mono", Consolas, "Liberation Mono", monospace;
 
-  /* Depth — light neumorphism: dark grounded drop + faint top highlight */
+  /* Depth â€” light neumorphism: dark grounded drop + faint top highlight */
   --shadow-raised:
     0 10px 24px -8px rgba(0, 0, 0, 0.55),
     0 3px 8px rgba(0, 0, 0, 0.35),
@@ -542,7 +542,7 @@ code, pre, kbd, samp { font-family: var(--font-mono); }
 }
 .header-meta .sync-badge { white-space: normal; }
 .sound-toggle { font-size: 0.74rem; padding: 6px 12px; width: auto; min-width: 44px; border-radius: var(--r-pill); }
-#btn-call-staff { min-height: 38px; padding: 7px 14px; font-size: 0.82rem; margin-left: auto; }
+#btn-call-staff { min-height: 44px; padding: 8px 14px; font-size: 0.82rem; margin-left: auto; }
 
 .expired-banner {
   margin: 12px 0 0;
@@ -725,7 +725,7 @@ code, pre, kbd, samp { font-family: var(--font-mono); }
 /* ---------- 12. Customer: tracker ---------- */
 .tracker-section { margin-top: 26px; }
 .tracker-list { display: flex; flex-direction: column; gap: 10px; }
-#btn-order-more { min-height: 38px; padding: 7px 14px; font-size: 0.82rem; }
+#btn-order-more { min-height: 44px; padding: 8px 14px; font-size: 0.82rem; }
 
 .order-card {
   position: relative;
@@ -822,7 +822,7 @@ code, pre, kbd, samp { font-family: var(--font-mono); }
   animation: ready-glow 1.9s ease-in-out infinite alternate;
 }
 .order-card-actions { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 8px; margin-top: 8px; }
-.order-card-actions .btn { min-height: 40px; padding: 8px 14px; font-size: 0.84rem; }
+.order-card-actions .btn { min-height: 44px; padding: 8px 14px; font-size: 0.84rem; }
 .order-card-meta { font-size: 0.8rem; color: var(--muted); margin-top: 6px; }
 .order-card-items { margin: 8px 0 2px; display: flex; flex-direction: column; gap: 3px; font-size: 0.86rem; color: var(--text-soft); }
 .order-card-item { display: flex; justify-content: space-between; gap: 12px; }
@@ -932,7 +932,7 @@ dialog > h2, dialog > .dialog-title, dialog > .section-title { margin: 0 0 12px;
 .sheet-head .section-title, .item-sheet-header .section-title { margin: 0; }
 .item-sheet-header > div { min-width: 0; display: flex; flex-direction: column; gap: 4px; }
 .item-sheet-header .muted { font-size: 0.88rem; line-height: 1.45; margin: 0; }
-.item-sheet-header .btn-icon { flex: 0 0 auto; width: 40px; min-width: 40px; height: 40px; min-height: 40px; font-size: 1.25rem; line-height: 1; }
+.item-sheet-header .btn-icon { flex: 0 0 auto; width: 44px; min-width: 44px; height: 44px; min-height: 44px; font-size: 1.25rem; line-height: 1; }
 .sheet-grid { display: flex; flex-direction: column; gap: 14px; }
 .dialog-actions {
   display: flex;
@@ -1061,7 +1061,7 @@ dialog > h2, dialog > .dialog-title, dialog > .section-title { margin: 0 0 12px;
 .review-line-mods { font-size: 0.78rem; color: #ffd28a; line-height: 1.4; }
 .review-line-note { font-size: 0.78rem; font-style: italic; color: var(--muted); line-height: 1.4; }
 .review-line-controls { grid-area: controls; display: inline-flex; align-items: center; gap: 8px; justify-self: end; }
-.review-line-controls .btn-stepper { width: 40px; height: 40px; min-width: 40px; min-height: 40px; font-size: 1.1rem; }
+.review-line-controls .btn-stepper { width: 44px; height: 44px; min-width: 44px; min-height: 44px; font-size: 1.1rem; }
 .review-line-qty { font-family: var(--font-mono); font-weight: 700; font-variant-numeric: tabular-nums; min-width: 22px; text-align: center; font-size: 0.94rem; }
 .review-line-price { grid-area: price; justify-self: end; font-family: var(--font-mono); font-weight: 700; font-size: 0.9rem; color: var(--accent); font-variant-numeric: tabular-nums; white-space: nowrap; }
 .review-line.is-locked .btn-stepper { opacity: 0.4; }
@@ -1167,7 +1167,7 @@ dialog > h2, dialog > .dialog-title, dialog > .section-title { margin: 0 0 12px;
   white-space: nowrap;
 }
 .topbar-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-left: auto; }
-.topbar-actions .btn { min-height: 42px; padding: 8px 15px; font-size: 0.86rem; }
+.topbar-actions .btn { min-height: 44px; padding: 8px 15px; font-size: 0.86rem; }
 .topbar-actions #btn-sound-toggle { width: auto; border-radius: var(--r-pill); padding: 8px 14px; }
 
 /* ---------- 18. Counter: KPIs ---------- */
@@ -1262,7 +1262,7 @@ dialog > h2, dialog > .dialog-title, dialog > .section-title { margin: 0 0 12px;
 .table-bill { font-family: var(--font-mono); font-weight: 700; color: var(--accent); font-variant-numeric: tabular-nums; white-space: nowrap; }
 .table-hold { font-weight: 600; color: var(--text); }
 .table-card-actions { display: flex; flex-wrap: wrap; gap: 7px; margin-top: auto; padding-top: 4px; }
-.table-card-actions .btn { min-height: 40px; padding: 7px 13px; font-size: 0.82rem; flex: 1 1 auto; }
+.table-card-actions .btn { min-height: 44px; padding: 7px 13px; font-size: 0.82rem; flex: 1 1 auto; }
 
 .stale-flag {
   display: inline-flex;
@@ -1277,7 +1277,7 @@ dialog > h2, dialog > .dialog-title, dialog > .section-title { margin: 0 0 12px;
   font-weight: 600;
   line-height: 1.35;
 }
-.stale-flag::before { content: "⏳"; font-size: 0.82em; }
+.stale-flag::before { content: "â³"; font-size: 0.82em; }
 
 .waiter-call {
   display: flex;
@@ -1305,7 +1305,7 @@ dialog > h2, dialog > .dialog-title, dialog > .section-title { margin: 0 0 12px;
 }
 .waiter-type { font-weight: 700; color: #fff; }
 .waiter-when { font-family: var(--font-mono); font-size: 0.76rem; color: #ffc0c0; font-variant-numeric: tabular-nums; white-space: nowrap; }
-.waiter-call .btn { margin-left: auto; min-height: 36px; padding: 6px 12px; font-size: 0.8rem; }
+.waiter-call .btn { margin-left: auto; min-height: 44px; padding: 6px 12px; font-size: 0.8rem; }
 
 /* ---------- 20. Counter: kitchen board ---------- */
 .kitchen-tabs { display: flex; gap: 8px; margin-bottom: 12px; flex-wrap: wrap; }
@@ -1532,7 +1532,7 @@ dialog > h2, dialog > .dialog-title, dialog > .section-title { margin: 0 0 12px;
   flex: 1 1 auto;
   min-width: 0;
   width: auto;
-  min-height: 40px;
+  min-height: 44px;
   padding: 8px 10px;
   font-family: var(--font-mono);
   font-size: 0.78rem;
@@ -1542,7 +1542,7 @@ dialog > h2, dialog > .dialog-title, dialog > .section-title { margin: 0 0 12px;
   overflow-wrap: anywhere;
   text-overflow: ellipsis;
 }
-.nfc-row .btn { flex: 0 0 auto; min-height: 40px; padding: 7px 13px; font-size: 0.8rem; }
+.nfc-row .btn { flex: 0 0 auto; min-height: 44px; padding: 7px 13px; font-size: 0.8rem; }
 .nfc-tips { font-size: 0.8rem; line-height: 1.55; color: var(--text-soft); margin: 8px 0 0; padding: 9px 11px; border-radius: var(--r-sm); background: rgba(255, 255, 255, 0.035); border: 1px solid var(--border); }
 #nfc-message { min-height: 0; margin: 4px 0 0; font-size: 0.82rem; color: #ffe2b0; }
 

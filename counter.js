@@ -1,9 +1,8 @@
 /**
- * TableTap counter and kitchen behaviour for counter.html: staff sign-in, table grid,
- * KPIs, kitchen board, history and CSV, NFC URLs, dialogs, chimes and timers.
+ * TableTap counter page logic: sign-in, table grid, KPIs, kitchen board, history, NFC, dialogs, chimes, timers.
  * Exports nothing; imports CONFIG, utils.js helpers and the sync.js data API only.
- * Never writes storage or Firebase directly, never creates markup from strings,
- * and never starts audio without a staff click on the sound toggle.
+ * Never touches storage or Firebase directly, never builds HTML strings, never autoplays audio.
+ * Local Mode keeps working on its own; Cloud Mode never falls back and shows the sync error instead.
  */
 
 import { CONFIG } from "./config.js";
@@ -49,11 +48,12 @@ import {
 const NEXT_STATUS = { pending: "preparing", preparing: "ready", ready: "served" };
 // The label on the one large next-step button for each status.
 const NEXT_STATUS_LABELS = { pending: "Start Preparing", preparing: "Mark Ready", ready: "Mark Served" };
-// The three kitchen columns: board tab key, order status shown there and body element id.
+// The three kitchen columns: board tab key, order status shown there, body element key
+// and tab button element key inside the dom cache.
 const BOARD_COLUMNS = [
-  { key: "new", status: "pending", bodyKey: "boardNew", tabId: "tab-new" },
-  { key: "preparing", status: "preparing", bodyKey: "boardPreparing", tabId: "tab-preparing" },
-  { key: "ready", status: "ready", bodyKey: "boardReady", tabId: "tab-ready" }
+  { key: "new", status: "pending", bodyKey: "boardNew", tabKey: "boardTabNew" },
+  { key: "preparing", status: "preparing", bodyKey: "boardPreparing", tabKey: "boardTabPreparing" },
+  { key: "ready", status: "ready", bodyKey: "boardReady", tabKey: "boardTabReady" }
 ];
 // Human words for the sync connection states reported by sync.js.
 const SYNC_BADGE_TEXT = {
@@ -64,8 +64,6 @@ const SYNC_BADGE_TEXT = {
 };
 // Orders in these statuses still need work from the kitchen or the counter.
 const OPEN_STATUSES = ["pending", "preparing", "ready"];
-// History search text that produces these special status words is matched case-insensitively.
-const HISTORY_STATUS_WORDS = ["served", "cancelled", "canceled"];
 // CSV header row, exactly as frozen in the contract.
 const CSV_HEADER = ["Order ID", "Date", "Table", "Status", "Items", "Kitchen Note", "Subtotal", "Tax", "Total", "Verified Total", "Price Check"];
 // The three ticket timer colour classes; exactly one is on a timer at any time.
@@ -481,7 +479,8 @@ function onConnectionChange(status, info) {
   state.connectionSeen = true;
   if (!isUpdate || previous === state.connection) return;
   if (state.connection === "live") announce("Connection restored. Live updates are running.");
-  else if (state.connection === "reconnecting" || state.connection === "error") announce("Connection lost. Reconnecting…");
+  else if (state.connection === "reconnecting") announce("Connection lost. Reconnecting…");
+  else if (state.connection === "error") announce("Connection error. Live updates may be unavailable until the page is reloaded.");
 }
 
 // Writes the sync badge text and colour state, and shows the local-mode note locally.
@@ -626,9 +625,10 @@ function buildTableCard(tableId, now) {
   });
   viewButton.addEventListener("click", function viewOrdersClick() { openOrdersDialog(tableId, viewButton); });
 
+  // A stored clearing table shows "Resume Clearing" so staff can finish a clear that was interrupted.
   const clearButton = createEl("button", {
     className: "btn btn-danger",
-    text: "Clear Table",
+    text: storedStatus === "clearing" ? "Resume Clearing" : "Clear Table",
     attrs: { type: "button", "data-action": "clear-table", "data-table-id": tableId, hidden: canClear ? null : "" }
   });
   clearButton.addEventListener("click", function clearTableClick() { openClearDialog(tableId, clearButton); });
@@ -887,7 +887,8 @@ function historyMatches(order, query) {
   parts.push("Table " + tableNumber(order.tableId));
   parts.push(ORDER_STATUS_LABELS[order.status] || order.status);
   parts.push(order.status);
-  for (const word of HISTORY_STATUS_WORDS) parts.push(word);
+  // "canceled" with one L is accepted as a spelling of the cancelled status.
+  if (order.status === "cancelled") parts.push("canceled");
   parts.push(order.kitchenNote);
   const items = Array.isArray(order.items) ? order.items : [];
   for (const item of items) {
@@ -1028,9 +1029,7 @@ function onExportCsv() {
     const csv = buildCsv(rows);
     const blob = new Blob([csv], { type: "text/csv;charset=utf-8" });
     const url = URL.createObjectURL(blob);
-    const link = document.createElement("a");
-    link.href = url;
-    link.download = "tabletap-history.csv";
+    const link = createEl("a", { attrs: { href: url, download: "tabletap-history.csv" } });
     link.style.display = "none";
     document.body.appendChild(link);
     link.click();
@@ -1099,7 +1098,8 @@ function openClearDialog(tableId, opener) {
     return;
   }
   const number = tableNumber(tableId);
-  state.clearTarget = { tableId: tableId, seatingId: table.seatingId, tableNumber: number };
+  // Resume mode: the table is already clearing, so begin is idempotent and finish does the work.
+  state.clearTarget = { tableId: tableId, seatingId: table.seatingId, tableNumber: number, resume: table.status === "clearing" };
   dom.clearDialogTitle.textContent = "Clear Table " + number;
   dom.clearDialogError.textContent = "";
   dom.clearCancelRadio.checked = true;
@@ -1339,7 +1339,7 @@ function setActiveBoard(key) {
   if (!valid) return;
   state.activeBoard = key;
   for (const column of BOARD_COLUMNS) {
-    const tab = dom[column.tabId];
+    const tab = dom[column.tabKey];
     if (!tab) continue;
     const active = column.key === key;
     tab.classList.toggle("is-active", active);

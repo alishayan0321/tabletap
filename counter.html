@@ -1,0 +1,226 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#07080b">
+  <title>TableTap — Counter</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&family=JetBrains+Mono:wght@400;500;700&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="./styles.css">
+  <!-- Shown only when this page is opened straight from disk (ES modules need a small web server). -->
+  <script>
+    if (location.protocol === "file:") {
+      var warning = document.getElementById("file-warning");
+      if (warning) { warning.hidden = false; }
+    }
+  </script>
+</head>
+<body>
+  <!-- File-guard warning: hidden over HTTP/HTTPS; the tiny script in <head> reveals it for file:// -->
+  <div id="file-warning" class="file-warning" hidden role="alert">
+    <strong>Open this page through a small web server, not by double-clicking the file.</strong>
+    <span>In the project folder run <code>python -m http.server 8000</code>, then open <code>http://localhost:8000/counter.html</code> in your browser. The counter page is at <code>http://localhost:8000/counter.html</code>.</span>
+  </div>
+
+  <div id="counter-app" class="app-shell counter-shell">
+
+    <!-- Start-up error view: shown when sync could not start (corrupt local data or cloud failure). -->
+    <section id="sync-error" class="section error-panel glass-panel" role="alert" hidden>
+      <h1 id="sync-error-title" class="section-title">Counter could not start</h1>
+      <p id="sync-error-text" class="error-text"></p>
+      <div class="dialog-actions">
+        <button type="button" id="btn-retry-connect" class="btn btn-primary">Try again</button>
+      </div>
+      <p class="dialog-note">Saved local data is never overwritten automatically. If the message says it is unreadable, reset it from the customer page or clear this site's storage, then reload.</p>
+    </section>
+
+    <!-- Staff sign-in view: shown until verifyStaff() is true. -->
+    <section id="view-login" class="section login-view" hidden>
+      <div class="login-card glass-panel">
+        <p class="brand-kicker" id="login-brand">TableTap</p>
+        <h1 id="login-title" class="section-title">Counter unlock</h1>
+        <form id="login-form" class="login-form" novalidate autocomplete="off">
+          <div class="form-field" id="login-email-field">
+            <label class="field-label" id="login-email-label" for="login-email">Staff email</label>
+            <input class="field-input" type="email" id="login-email" name="email" autocomplete="username" inputmode="email" autocapitalize="none" spellcheck="false">
+          </div>
+          <div class="form-field" id="login-password-field">
+            <label class="field-label" id="login-password-label" for="login-password">PIN</label>
+            <input class="field-input" type="password" id="login-password" name="password" autocomplete="current-password">
+          </div>
+          <p id="login-error" class="error-text" role="alert" aria-live="polite"></p>
+          <button type="submit" id="btn-login" class="btn btn-primary btn-block">Enter Counter</button>
+          <p id="login-hint" class="field-hint muted">Local Mode: the PIN is only a convenience, not real security. Data stays in this browser on this device.</p>
+        </form>
+      </div>
+    </section>
+
+    <!-- Counter view: hidden until staff sign-in succeeds. -->
+    <main id="view-counter" hidden>
+      <header id="counter-topbar" class="counter-topbar sticky-top glass-panel">
+        <div class="topbar-brand">
+          <span class="brand-mark" id="brand-name">TableTap</span>
+          <span class="topbar-subtitle muted">Counter</span>
+        </div>
+        <div class="topbar-status">
+          <span id="clock" class="clock" aria-label="Server clock">--:--</span>
+          <span id="sync-badge" class="sync-badge" data-sync="local" role="status" aria-live="polite">Local (this browser only)</span>
+        </div>
+        <div class="topbar-actions">
+          <button type="button" id="btn-sound-toggle" class="btn btn-ghost btn-icon" aria-pressed="false" aria-label="Sound alerts: off" title="Toggle the new-order chime">Sound: Off</button>
+          <button type="button" id="btn-nfc" class="btn btn-ghost" aria-label="NFC table URLs">NFC URLs</button>
+          <button type="button" id="btn-logout" class="btn btn-ghost">Log out</button>
+        </div>
+      </header>
+
+      <div id="live-region" class="sr-only" aria-live="polite" role="status"></div>
+
+      <!-- KPI strip: values are written by counter.js. -->
+      <section id="kpis" class="section kpi-grid" aria-label="Today at a glance">
+        <div class="kpi-card glass-panel">
+          <span class="kpi-label">Free Tables</span>
+          <span class="kpi-value" id="kpi-free">0</span>
+        </div>
+        <div class="kpi-card glass-panel">
+          <span class="kpi-label">Occupied</span>
+          <span class="kpi-value" id="kpi-occupied">0</span>
+        </div>
+        <div class="kpi-card glass-panel">
+          <span class="kpi-label">Open Orders</span>
+          <span class="kpi-value" id="kpi-open-orders">0</span>
+        </div>
+        <div class="kpi-card glass-panel">
+          <span class="kpi-label">Completed Today</span>
+          <span class="kpi-value" id="kpi-completed">0</span>
+        </div>
+        <div class="kpi-card glass-panel">
+          <span class="kpi-label">Revenue</span>
+          <span class="kpi-value" id="kpi-revenue">Rs. 0</span>
+        </div>
+      </section>
+
+      <!-- Table grid: 12 cards rebuilt by counter.js from the latest snapshots. -->
+      <section id="tables-section" class="section" aria-labelledby="tables-heading">
+        <div class="section-head">
+          <h2 class="section-title" id="tables-heading">Tables</h2>
+          <p class="muted section-subtitle">Derived live from reservations and open orders. Nothing here is written back as a status.</p>
+        </div>
+        <div id="tables-grid" class="tables-grid"></div>
+      </section>
+
+      <!-- Kitchen board: three columns; narrow screens show only the column selected in the tabs. -->
+      <section id="kitchen-section" class="section" aria-labelledby="kitchen-heading">
+        <div class="section-head">
+          <h2 class="section-title" id="kitchen-heading">Kitchen board</h2>
+          <p class="muted section-subtitle">Oldest orders first. Timers turn amber at the warning limit and red at the critical limit.</p>
+        </div>
+        <div id="kitchen-tabs" class="kitchen-tabs" role="tablist" aria-label="Choose a kitchen board column">
+          <button type="button" class="pill is-active" role="tab" id="tab-new" data-board-tab="new" aria-selected="true" aria-controls="board-new">New</button>
+          <button type="button" class="pill" role="tab" id="tab-preparing" data-board-tab="preparing" aria-selected="false" aria-controls="board-preparing">Preparing</button>
+          <button type="button" class="pill" role="tab" id="tab-ready" data-board-tab="ready" aria-selected="false" aria-controls="board-ready">Ready</button>
+        </div>
+        <div id="kitchen-board" class="kitchen-board" data-active-board="new">
+          <section class="kitchen-column" data-board="new" role="tabpanel" aria-labelledby="tab-new">
+            <header class="column-head">
+              <h3 class="column-title">New</h3>
+              <span class="column-count" aria-label="Orders in New">0</span>
+            </header>
+            <div id="board-new" class="column-body"></div>
+            <p class="column-empty muted" hidden>No new orders. New tickets appear here the moment a guest confirms.</p>
+          </section>
+          <section class="kitchen-column" data-board="preparing" role="tabpanel" aria-labelledby="tab-preparing">
+            <header class="column-head">
+              <h3 class="column-title">Preparing</h3>
+              <span class="column-count" aria-label="Orders in Preparing">0</span>
+            </header>
+            <div id="board-preparing" class="column-body"></div>
+            <p class="column-empty muted" hidden>Nothing is being prepared.</p>
+          </section>
+          <section class="kitchen-column" data-board="ready" role="tabpanel" aria-labelledby="tab-ready">
+            <header class="column-head">
+              <h3 class="column-title">Ready</h3>
+              <span class="column-count" aria-label="Orders in Ready">0</span>
+            </header>
+            <div id="board-ready" class="column-body"></div>
+            <p class="column-empty muted" hidden>Nothing is waiting to be served.</p>
+          </section>
+        </div>
+      </section>
+
+      <!-- History: served and cancelled orders; search filters rows and the CSV export. -->
+      <section id="history-section" class="section" aria-labelledby="history-heading">
+        <div class="section-head">
+          <h2 class="section-title" id="history-heading">History</h2>
+          <p class="muted section-subtitle">Served and cancelled orders, newest first. Money shown is always recomputed from the menu.</p>
+        </div>
+        <div class="history-toolbar">
+          <label class="sr-only" for="history-search">Search served and cancelled orders</label>
+          <input type="search" id="history-search" class="field-input" placeholder="Search served and cancelled orders" autocomplete="off" spellcheck="false">
+          <button type="button" id="btn-export-csv" class="btn btn-ghost">Export CSV</button>
+        </div>
+        <div id="history-list" class="history-list"></div>
+        <p id="history-empty" class="empty-state muted">No completed orders yet.</p>
+      </section>
+
+      <p id="syncing-note" class="syncing-note muted" hidden>Local Mode: data stays in this browser on this device.</p>
+    </main>
+
+    <!-- View Orders dialog: every order of one table's current seating. -->
+    <dialog id="orders-dialog" class="dialog glass-panel" aria-labelledby="orders-dialog-title">
+      <h2 id="orders-dialog-title" class="section-title dialog-title">Table — orders</h2>
+      <div id="orders-dialog-list" class="clear-orders orders-list"></div>
+      <p id="orders-dialog-empty" class="dialog-note muted" hidden>No orders for this seating.</p>
+      <div class="dialog-actions">
+        <button type="button" id="orders-dialog-close" class="btn btn-ghost">Close</button>
+      </div>
+    </dialog>
+
+    <!-- Clear Table dialog: list unfinished orders, choose Cancel unfinished or Mark as served. -->
+    <dialog id="clear-dialog" class="dialog glass-panel" aria-labelledby="clear-dialog-title">
+      <h2 id="clear-dialog-title" class="section-title dialog-title">Clear Table</h2>
+      <p class="dialog-note muted">Clearing stops new orders for this seating, then settles the unfinished orders below and frees the table.</p>
+      <div id="clear-orders-list" class="clear-orders"></div>
+      <p id="clear-none-text" class="dialog-note muted" hidden>No unfinished orders — the table will be released.</p>
+      <fieldset class="clear-options">
+        <legend class="field-label">What should happen to unfinished orders?</legend>
+        <label class="radio-row"><input type="radio" name="clear-action" id="clear-cancel-radio" value="cancel" checked> Cancel unfinished</label>
+        <label class="radio-row"><input type="radio" name="clear-action" id="clear-served-radio" value="served"> Mark as served</label>
+      </fieldset>
+      <p id="clear-dialog-error" class="error-text" role="alert" aria-live="assertive"></p>
+      <div class="dialog-actions">
+        <button type="button" id="btn-clear-confirm" class="btn btn-danger">Clear Table</button>
+        <button type="button" id="btn-clear-dismiss" class="btn btn-ghost">Keep Table</button>
+      </div>
+    </dialog>
+
+    <!-- Cancel order dialog: confirmation before cancelling a pending ticket. -->
+    <dialog id="cancel-order-dialog" class="dialog glass-panel" aria-labelledby="cancel-order-title">
+      <h2 id="cancel-order-title" class="section-title dialog-title">Cancel order?</h2>
+      <p id="cancel-order-text" class="dialog-note"></p>
+      <p id="cancel-order-error" class="error-text" role="alert" aria-live="assertive"></p>
+      <div class="dialog-actions">
+        <button type="button" id="btn-cancel-confirm" class="btn btn-danger">Cancel Order</button>
+        <button type="button" id="btn-cancel-dismiss" class="btn btn-ghost">Keep Order</button>
+      </div>
+    </dialog>
+
+    <!-- NFC dialog: every table URL, copy buttons and a test-customer shortcut. -->
+    <dialog id="nfc-dialog" class="dialog glass-panel" aria-labelledby="nfc-dialog-title">
+      <h2 id="nfc-dialog-title" class="section-title dialog-title">NFC table URLs</h2>
+      <p class="dialog-note muted">Write one URL to each tag. Keep this page open on the counter device that serves the site.</p>
+      <div id="nfc-list" class="nfc-list"></div>
+      <p id="nfc-message" class="waiter-msg" aria-live="polite" role="status"></p>
+      <p id="nfc-tips" class="nfc-tips">Write each URL to an NTAG215 tag: open NFC Tools → Write → Add a record → URL, paste the link, then Write. Never lock tags while testing.</p>
+      <div class="dialog-actions">
+        <button type="button" id="btn-copy-all-nfc" class="btn btn-primary">Copy All</button>
+        <button type="button" id="btn-open-test-customer" class="btn btn-ghost">Open Test Customer Tab</button>
+        <button type="button" id="nfc-dialog-close" class="btn btn-ghost">Close</button>
+      </div>
+    </dialog>
+  </div>
+
+  <script type="module" src="./counter.js"></script>
+</body>
+</html>

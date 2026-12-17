@@ -1,0 +1,214 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#07080b">
+  <title>TableTap — Order at your table</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&family=JetBrains+Mono:wght@400;500;700&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="./styles.css">
+  <!-- Shown only when this page is opened straight from disk (ES modules need a small web server). -->
+  <script>
+    if (location.protocol === "file:") {
+      var warning = document.getElementById("file-warning");
+      if (warning) { warning.hidden = false; }
+    }
+  </script>
+</head>
+<body>
+  <!-- File-guard warning: hidden over HTTP/HTTPS; the tiny script in <head> reveals it for file:// -->
+  <div id="file-warning" class="file-warning" hidden role="alert">
+    <strong>Open this page through a small web server, not by double-clicking the file.</strong>
+    <span>In the project folder run <code>python -m http.server 8000</code>, then open <code>http://localhost:8000/</code> in your browser. The counter page is at <code>http://localhost:8000/counter.html</code>.</span>
+  </div>
+
+  <div id="customer-app" class="app-shell customer-shell">
+
+    <!-- Error view: data could not be read (corrupt local data, or the cloud connection failed to start). -->
+    <section id="data-error" class="section data-error glass-panel" role="alert" hidden>
+      <h1 id="data-error-title" class="section-title">Something went wrong</h1>
+      <p id="data-error-text" class="muted"></p>
+      <button type="button" id="btn-reset-data" class="btn btn-primary btn-block">Try again</button>
+    </section>
+
+    <!-- Picker view: shown when ?table= is missing or not a valid table number. -->
+    <section id="view-picker" class="section picker-view" hidden>
+      <header class="picker-head">
+        <span class="brand-mark" id="picker-brand">TableTap</span>
+        <p class="brand-tagline" id="picker-tagline">Tap. Reserve. Order.</p>
+      </header>
+      <h1 class="section-title">Which table are you at?</h1>
+      <p id="picker-subtitle" class="muted">Scan the NFC tag on your table, or pick one below.</p>
+      <div id="picker-list" class="picker-grid" role="list" aria-label="Tables"></div>
+      <p id="picker-message" class="muted waiter-msg" aria-live="polite"></p>
+    </section>
+
+    <!-- In-use view: another customer holds this table (or staff are clearing it). -->
+    <section id="view-in-use" class="section in-use-view glass-panel" hidden>
+      <span class="view-emoji" aria-hidden="true">☕</span>
+      <h1 id="in-use-message" class="section-title"></h1>
+      <p class="muted">Ask staff to clear it.</p>
+      <button type="button" id="btn-pick-another" class="btn btn-primary btn-block">Pick Another Table</button>
+    </section>
+
+    <!-- Closed view: my earlier visit to this table has ended. Nothing happens until the guest chooses to start again. -->
+    <section id="view-closed" class="section closed-view glass-panel" hidden>
+      <span class="view-emoji" aria-hidden="true">🙏</span>
+      <h1 id="closed-title" class="section-title">Thank You: Session Closed</h1>
+      <p id="closed-subtitle" class="muted">Your visit at this table has ended. Your bill is settled with staff.</p>
+      <button type="button" id="btn-start-new-order" class="btn btn-primary btn-block">Start New Order</button>
+    </section>
+
+    <!-- Loading note: tiny status line while the table state is being read. -->
+    <p id="view-loading" class="muted loading-note" role="status" hidden>Setting your table…</p>
+
+    <!-- Session view: the main ordering screen for an active seating. -->
+    <main id="view-session" hidden>
+
+      <header id="customer-header" class="sticky-top glass-panel customer-header">
+        <div class="header-main">
+          <span id="brand-name" class="brand-name">TableTap</span>
+          <span id="header-table" class="header-table">Table</span>
+          <span id="header-status-badge" class="badge badge-status" data-status="reserved">Reserved</span>
+        </div>
+        <div class="header-meta">
+          <span id="seating-timer" class="timer-chip" aria-label="Time at this table">0:00</span>
+          <span id="sync-badge" class="sync-badge" data-sync="local">Local (this browser only)</span>
+          <button type="button" id="btn-customer-sound" class="btn btn-ghost btn-icon sound-toggle" aria-pressed="false" aria-label="Ready-order chime: off. Tap to turn on.">Sound Off</button>
+          <button type="button" id="btn-call-staff" class="btn btn-ghost">Call Staff</button>
+        </div>
+      </header>
+
+      <!-- Expired seating warning (ordering is locked, the tracker still updates live). -->
+      <div id="expired-banner" class="expired-banner" role="status" hidden>This session has timed out, please ask staff</div>
+
+      <!-- Waiter requests: these buttons only notify staff; they place no order. -->
+      <section id="waiter-section" class="section waiter-section glass-panel" aria-labelledby="waiter-heading">
+        <h2 id="waiter-heading" class="section-title">Need something?</h2>
+        <div id="waiter-buttons" class="waiter-grid" role="group" aria-label="Request staff"></div>
+        <p id="waiter-message" class="waiter-msg muted" aria-live="polite"></p>
+      </section>
+
+      <!-- Menu: category pills, search and item cards. -->
+      <section id="menu-area" class="section menu-section" aria-labelledby="menu-heading">
+        <h2 id="menu-heading" class="section-title">Menu</h2>
+        <div class="menu-toolbar glass-panel">
+          <div id="category-pills" class="pills" role="group" aria-label="Menu categories"></div>
+          <div class="form-field search-field">
+            <label class="field-label sr-only" for="menu-search">Search the menu</label>
+            <input id="menu-search" type="search" placeholder="Search menu" aria-label="Search menu by name, description or tag" autocomplete="off">
+          </div>
+        </div>
+        <div id="menu-list" class="menu-list"></div>
+        <p id="menu-empty" class="muted empty-state" hidden>No items match your search. Try another name, description or tag.</p>
+      </section>
+
+      <!-- Tracker: live status of this seating's orders. -->
+      <section id="tracker" class="section tracker-section" aria-labelledby="tracker-heading">
+        <div class="section-head">
+          <h2 id="tracker-heading" class="section-title">Your orders</h2>
+          <button type="button" id="btn-order-more" class="btn btn-ghost">+ Order More</button>
+        </div>
+        <div id="tracker-list" class="tracker-list"></div>
+        <p id="tracker-empty" class="muted empty-state">No orders yet. Add something tasty from the menu.</p>
+      </section>
+
+      <!-- Local mode honesty note; shown only in Local Mode (set by customer.js). -->
+      <p class="syncing-note" hidden>Local Mode: data stays in this browser on this device.</p>
+
+      <!-- Fixed bottom cart bar. -->
+      <div id="cart-bar" class="bottom-bar glass-panel cart-bar">
+        <div class="cart-bar-info">
+          <span id="cart-count" class="cart-count">0 items</span>
+          <span id="cart-total" class="cart-total">Rs. 0</span>
+        </div>
+        <button type="button" id="btn-begin-order" class="btn btn-primary btn-block" disabled aria-disabled="true">Select at least 1 item to begin</button>
+      </div>
+
+      <!-- Polite live region for screen-reader announcements (ready orders, waiter messages, order placed). -->
+      <div id="live-region" class="sr-only" aria-live="polite" aria-atomic="true"></div>
+    </main>
+
+    <!-- Item sheet: configure modifiers, note and quantity for one menu item. -->
+    <dialog id="item-sheet" class="sheet glass-panel" aria-labelledby="item-sheet-title">
+      <div class="sheet-inner item-sheet">
+        <header class="item-sheet-header">
+          <div>
+            <h2 id="item-sheet-title" class="section-title">Item</h2>
+            <p id="item-sheet-desc" class="muted"></p>
+            <div id="item-sheet-tags" class="menu-card-tags"></div>
+          </div>
+          <button type="button" id="item-sheet-close-x" class="btn btn-icon btn-ghost" aria-label="Close item details">×</button>
+        </header>
+        <div id="item-sheet-form" class="sheet-grid">
+          <div id="item-modifiers" class="modifier-groups"></div>
+          <div class="form-field">
+            <label class="field-label" for="item-note">Item note <span class="field-hint">(optional)</span></label>
+            <textarea id="item-note" rows="2" maxlength="100" placeholder="e.g. no ice, less sugar"></textarea>
+            <span id="item-note-count" class="char-count">0/100</span>
+          </div>
+          <div class="row item-qty-row">
+            <span class="field-label" id="item-qty-label">Quantity</span>
+            <div class="qty-stepper" role="group" aria-labelledby="item-qty-label">
+              <button type="button" id="item-qty-dec" class="btn btn-stepper" aria-label="Decrease quantity">−</button>
+              <output id="item-qty" class="stepper-qty" aria-live="off">1</output>
+              <button type="button" id="item-qty-inc" class="btn btn-stepper" aria-label="Increase quantity">+</button>
+            </div>
+          </div>
+          <p id="item-sheet-message" class="error-text form-message" aria-live="polite"></p>
+          <div class="price-row is-total item-live-row">
+            <span class="price-label">Item total</span>
+            <span id="item-live-price" class="price-value">Rs. 0</span>
+          </div>
+        </div>
+        <div class="dialog-actions">
+          <button type="button" id="item-sheet-close" class="btn btn-ghost">Close</button>
+          <button type="button" id="item-add-btn" class="btn btn-primary">Add to Order</button>
+        </div>
+      </div>
+    </dialog>
+
+    <!-- Review sheet: check the order, add a kitchen note and confirm exactly once. -->
+    <dialog id="review-sheet" class="sheet glass-panel" aria-labelledby="review-title">
+      <div class="sheet-inner review-sheet">
+        <header class="sheet-head">
+          <h2 id="review-title" class="section-title">Review your order</h2>
+          <button type="button" id="review-close-x" class="btn btn-icon btn-ghost" aria-label="Close review">×</button>
+        </header>
+        <div id="review-locked-note" class="locked-note" role="status" hidden></div>
+        <div id="review-lines" class="review-lines"></div>
+        <div class="form-field">
+          <label class="field-label" for="review-kitchen-note">Kitchen note <span class="field-hint">(optional)</span></label>
+          <textarea id="review-kitchen-note" rows="2" maxlength="200" placeholder="e.g. bring drinks first, no nuts"></textarea>
+          <span id="review-kitchen-note-count" class="char-count">0/200</span>
+        </div>
+        <div class="price-rows">
+          <div class="price-row">
+            <span class="price-label">Subtotal</span>
+            <span id="review-subtotal" class="price-value">Rs. 0</span>
+          </div>
+          <div class="price-row">
+            <span class="price-label">Tax</span>
+            <span id="review-tax" class="price-value">Rs. 0</span>
+          </div>
+          <div class="price-row is-total">
+            <span class="price-label">Total</span>
+            <span id="review-total" class="price-value">Rs. 0</span>
+          </div>
+        </div>
+        <p id="review-error" class="error-text review-error" aria-live="polite"></p>
+        <div class="dialog-actions">
+          <button type="button" id="review-close" class="btn btn-ghost">Back to menu</button>
+          <button type="button" id="btn-retry-send" class="btn btn-primary" hidden>Retry</button>
+          <button type="button" id="btn-confirm-send" class="btn btn-primary">Confirm &amp; Send to Kitchen</button>
+        </div>
+      </div>
+    </dialog>
+
+  </div>
+
+  <script type="module" src="./customer.js"></script>
+</body>
+</html>

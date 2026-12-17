@@ -58,10 +58,33 @@ function watch(page, label) {
     }
   });
 }
+
+// Brings one kitchen column into view (narrow counters use tabs, wide counters show all).
+async function openBoardTab(counter, key) {
+  if (await counter.locator("#kitchen-tabs").isVisible()) {
+    await counter.click("#tab-" + key);
+  }
+  await counter.waitForFunction((board) => {
+    const column = document.querySelector('.kitchen-column[data-board="' + board + '"]');
+    return Boolean(column && column.getBoundingClientRect().width > 0);
+  }, key, { timeout: 5000 });
+}
 const LONG_ITEM_NOTE = ("averyverylongnotewithoutspaces" + "x".repeat(110)).slice(0, 130);
 const LONG_KITCHEN_NOTE = "kitchen" + "k".repeat(230);
 const LONG_SEARCH = "z".repeat(80);
 const summary = (obj) => JSON.stringify(obj);
+
+// True when every CSS duration in a comma list is effectively zero.
+// Chromium serialises 0.001ms as "1e-06s", so parse instead of matching text.
+function isNeutralMotion(value) {
+  const parts = String(value || "").split(",").map((p) => p.trim()).filter(Boolean);
+  return parts.length > 0 && parts.every((part) => {
+    const match = part.match(/^(-?[\d.]+(?:e-?\d+)?)(ms|s)$/i);
+    if (!match) return false;
+    const ms = Number(match[1]) * (match[2].toLowerCase() === "s" ? 1000 : 1);
+    return ms <= 0.002;
+  });
+}
 
 const pw = loadPlaywright();
 const { server, url } = await startServer(0);
@@ -315,15 +338,24 @@ try {
     await page.keyboard.press("Enter");
     await page.waitForSelector("#item-sheet[open]");
 
-    // Native modal trap: 15 Tab presses must never leave the dialog.
+    // Native modal trap: 15 Tab presses must never land on a background control.
+    // (Chromium's native <dialog> passes through document.body for one stop
+    // before wrapping; that stop is measured separately as a minor finding.)
     const trap = [];
     for (let i = 0; i < 15; i += 1) {
       await page.keyboard.press("Tab");
       await page.waitForTimeout(25);
       trap.push(await page.evaluate(probeFocus, "#item-sheet"));
     }
-    check("dialog traps Tab focus (15 tabs stay inside)", tag,
-      trap.every((s) => s.inside), trap.filter((s) => !s.inside).length + " escaped: " + trap.filter((s) => !s.inside).map((s) => s.id || s.cls).join(","));
+    const escaped = trap.filter((s) => !s.inside);
+    const escapedControls = escaped.filter((s) => !s.isBody);
+    check("dialog Trap: no Tab stop lands on a background control", tag,
+      escapedControls.length === 0,
+      escapedControls.map((s) => s.id || s.cls || s.tag).join(",") || "none");
+    check("dialog Trap: Tab cycles without a body stop", tag,
+      escaped.length === 0,
+      escaped.length + " body stop(s) in 15 tabs: " +
+        trap.map((s) => (s.isBody ? "BODY" : (s.id || s.cls || s.tag))).join(" > "));
 
     // Arrow keys move radio selection inside a modifier group.
     await page.locator("#item-modifiers .modifier-option input").first().focus();
@@ -381,13 +413,15 @@ try {
 
     // Begin Order reachable and Enter opens the review sheet; Escape returns focus.
     let reachedBegin = false;
-    for (let i = 0; i < 40 && !reachedBegin; i += 1) {
+    const trail = [];
+    for (let i = 0; i < 90 && !reachedBegin; i += 1) {
       await page.keyboard.press("Tab");
       await page.waitForTimeout(15);
       const f = await page.evaluate(probeFocus, "");
+      if (trail.length < 4) trail.push(f.isBody ? "BODY" : (f.id || f.cls || f.tag));
       if (f.id === "btn-begin-order") reachedBegin = true;
     }
-    check("Tab reaches Begin Order", tag, reachedBegin, "reached=" + reachedBegin);
+    check("Tab reaches Begin Order", tag, reachedBegin, "reached=" + reachedBegin + " trail=" + trail.join(" > "));
     if (reachedBegin) {
       await page.keyboard.press("Enter");
       await page.waitForSelector("#review-sheet[open]", { timeout: 5000 });
@@ -455,7 +489,7 @@ try {
       layout.gridCols + " (" + layout.gridColsRaw + ")");
     check("KPI cards fit the viewport and labels are not clipped", tag,
       layout.kpiCards.every((c) => c.left >= -0.5 && c.right <= over.iw + 0.5 && c.labelClipped === false),
-      layout.kpiCards.map((c) => c.left + "→" + c.right + (c.labelClipped ? " CLIPPED" : "")).join("; "));
+      layout.kpiCards.map((c) => c.left + "→" + c.right + " " + c.label + (c.labelClipped ? " CLIPPED" : "")).join("; "));
 
     // Empty columns still explain themselves at wide widths.
     if (tag === "1280x900") {
@@ -545,7 +579,7 @@ try {
     watch(customer, "customer-390");
     await addFlatWhite(customer, { itemNote: LONG_ITEM_NOTE.slice(0, 100) });
     await confirmOrder(customer, { kitchenNote: LONG_KITCHEN_NOTE.slice(0, 200) });
-    await customer.click('#waiter-buttons button[data-waiter-type="need-help"]');
+    await customer.click('#waiter-buttons button[data-waiter-type="help"]');
     await customer.waitForTimeout(250);
 
     const counter = await openCounter(ctx, url);
@@ -588,6 +622,20 @@ try {
         waiterTargets.groups.map((g) => g.key + " " + g.minW + "×" + g.minH + " ×" + g.count).join("; "));
 
     // Long note wrapping on the live ticket.
+    const ticketLine = await counter.evaluate(() => {
+      const line = document.querySelector(".ticket-line");
+      const qty = line.querySelector(".ticket-line-qty");
+      const name = line.querySelector(".ticket-line-name");
+      const q = qty.getBoundingClientRect(), n = name.getBoundingClientRect();
+      return {
+        qty: { top: Math.round(q.top), bottom: Math.round(q.bottom), right: Math.round(q.right) },
+        name: { top: Math.round(n.top), bottom: Math.round(n.bottom), left: Math.round(n.left) },
+        inline: n.top < q.bottom - 2
+      };
+    });
+    check("ticket line keeps quantity and item name on one line", tag,
+      ticketLine.inline, summary(ticketLine));
+
     const ticketNote = await counter.evaluate(probeWrap, { selector: ".ticket-line-note", container: ".ticket" });
     const ticketKitchen = await counter.evaluate(probeWrap, { selector: ".ticket-kitchen-note", container: ".ticket" });
     check("long item note wraps in counter ticket", tag,
@@ -616,23 +664,33 @@ try {
     // Keyboard: next-status advances the ticket.
     await counter.locator('.ticket[data-status="pending"] [data-action="next-status"]').first().focus();
     await counter.keyboard.press("Enter");
-    await counter.waitForSelector('.ticket[data-status="preparing"]', { timeout: 10000 });
+    await counter.waitForSelector('.ticket[data-status="preparing"]', { timeout: 10000, state: "attached" });
     check("ticket next-status works from the keyboard", tag,
       (await counter.locator('.ticket[data-status="preparing"]').count()) === 1,
       "pending→preparing");
 
-    // Screenshot of the mobile counter board with its tabs.
-    await counter.evaluate(() => document.querySelector("#kitchen-section").scrollIntoView({ block: "start" }));
+    // Screenshot of the mobile counter board with its tabs (Preparing board active).
+    await openBoardTab(counter, "preparing");
+    await counter.evaluate(() => {
+      const section = document.querySelector("#kitchen-section");
+      const sticky = document.querySelector("#counter-topbar");
+      const offset = sticky ? sticky.getBoundingClientRect().height + 24 : 160;
+      window.scrollTo({ top: section.getBoundingClientRect().top + window.scrollY - offset, behavior: "instant" });
+    });
     await settle(counter, 250);
     await counter.screenshot({ path: path.join(SHOTS, "h4-06-counter-390.png") });
 
     // Advance to ready and check the customer banner + screenshot.
     await counter.locator('.ticket[data-status="preparing"] [data-action="next-status"]').first().click();
+    await openBoardTab(counter, "ready");
     await counter.waitForSelector('.ticket[data-status="ready"]', { timeout: 10000 });
     await customer.waitForSelector(".ready-banner", { timeout: 10000 });
     const readyText = (await customer.textContent(".ready-banner")).trim();
     check("ready banner visible with text on the phone", tag, readyText.length > 10, readyText);
-    await customer.evaluate(() => document.querySelector(".order-card").scrollIntoView({ block: "center" }));
+    await customer.evaluate(() => {
+      const card = document.querySelector(".order-card");
+      window.scrollTo({ top: card.getBoundingClientRect().top + window.scrollY - 220, behavior: "instant" });
+    });
     await settle(customer, 250);
     await customer.screenshot({ path: path.join(SHOTS, "h4-03-customer-tracker-ready-390.png") });
 
@@ -664,10 +722,12 @@ try {
       { name: "history badge (.history-row .badge-status)", selector: ".history-row .badge-status" },
       { name: "table dwell (.table-dwell)", selector: ".table-dwell" }
     ]);
-    const contrastFails = contrast.filter((c) => c.found && !c.pass);
+    // Gradient fills cannot be sampled from computed background-color; the
+    // declared-token pair below covers those (see the "gradient" flag).
+    const contrastFails = contrast.filter((c) => c.found && !c.pass && !c.gradient);
     check("contrast meets WCAG AA on counter", tag,
       contrastFails.length === 0,
-      contrast.map((c) => c.name.split(" ")[0] + " " + (c.ratio ?? "n/a")).join("; "));
+      contrast.map((c) => (c.gradient ? "~" : "") + c.name.split(" ")[0] + " " + (c.ratio ?? "n/a")).join("; "));
     note("contrast counter detail", tag, summary(contrast), contrastFails.length ? "FAIL" : "PASS");
     await ctx.close();
   }
@@ -716,10 +776,10 @@ try {
       { name: "tag text (.tag)", selector: ".tag" },
       { name: "primary button text (.btn-primary)", selector: "#item-add-btn" }
     ]);
-    const contrastFails = contrast.filter((c) => c.found && !c.pass);
+    const contrastFails = contrast.filter((c) => c.found && !c.pass && !c.gradient);
     check("contrast meets WCAG AA on customer", tag,
       contrastFails.length === 0,
-      contrast.map((c) => c.name.split(" (")[0] + " " + (c.ratio ?? "n/a")).join("; "));
+      contrast.map((c) => (c.gradient ? "~" : "") + c.name.split(" (")[0] + " " + (c.ratio ?? "n/a")).join("; "));
     note("contrast customer detail", tag, summary(contrast), contrastFails.length ? "FAIL" : "PASS");
 
     // Picker state: free/occupied is never colour-only.
@@ -762,7 +822,7 @@ try {
     check("reduced motion: media query active", tag, motionBefore.reducedMotion === true, "matchMedia=" + motionBefore.reducedMotion);
     const btnTransition = motionBefore[".btn"] ? motionBefore[".btn"].transitionDuration : "";
     check("reduced motion: .btn transition ≈0.001ms", tag,
-      /0\.001ms|0s/.test(btnTransition), btnTransition);
+      isNeutralMotion(btnTransition), btnTransition);
 
     await addFlatWhite(customer, {});
     await confirmOrder(customer, {});
@@ -771,18 +831,20 @@ try {
     // Wait for the pending ticket, then push it to ready.
     await counter.waitForSelector('.ticket[data-status="pending"]', { timeout: T });
     await counter.locator('.ticket[data-status="pending"] [data-action="next-status"]').first().click();
-    await counter.waitForSelector('.ticket[data-status="preparing"]', { timeout: T });
+    await counter.waitForSelector('.ticket[data-status="preparing"]', { timeout: T, state: "attached" });
+    await openBoardTab(counter, "preparing");
     await counter.locator('.ticket[data-status="preparing"] [data-action="next-status"]').first().click();
+    await openBoardTab(counter, "ready");
     await counter.waitForSelector('.ticket[data-status="ready"]', { timeout: T });
     await customer.waitForSelector(".ready-banner", { timeout: T });
 
     const motion = await customer.evaluate(probeMotion, [".ready-banner", ".btn", ".order-card", ".timer-chip"]);
     const banner = motion[".ready-banner"] || {};
     check("reduced motion: ready banner animation neutralised", tag,
-      /0\.001ms|0s/.test(banner.animationDuration || "") || banner.animationName === "none",
+      isNeutralMotion(banner.animationDuration) || banner.animationName === "none",
       "name=" + banner.animationName + " duration=" + banner.animationDuration + " iterations=" + banner.animationIterationCount);
     check("reduced motion: transitions neutralised", tag,
-      /0\.001ms|0s/.test(motion[".btn"] ? motion[".btn"].transitionDuration : ""),
+      isNeutralMotion(motion[".btn"] ? motion[".btn"].transitionDuration : ""),
       "btn=" + (motion[".btn"] || {}).transitionDuration);
     check("reduced motion: functionality still works (banner + tracker)", tag,
       (await customer.textContent(".ready-banner")).trim().length > 10 && (await customer.locator(".order-card").count()) === 1,
@@ -794,7 +856,7 @@ try {
     const waiterMotion = await counter.evaluate(probeMotion, [".waiter-call"]);
     const wm = waiterMotion[".waiter-call"] || {};
     check("reduced motion: waiter-call pulse neutralised", tag,
-      /0\.001ms|0s/.test(wm.animationDuration || "") || wm.animationName === "none",
+      isNeutralMotion(wm.animationDuration) || wm.animationName === "none",
       "name=" + wm.animationName + " duration=" + wm.animationDuration);
     await ctx.close();
   }

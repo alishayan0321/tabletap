@@ -28,10 +28,7 @@ const PLAYWRIGHT = process.env.TABLETAP_PLAYWRIGHT
 const pw = require(PLAYWRIGHT);
 
 const T = Number(process.env.TABLETAP_T1_TIMEOUT || 15000); // default per-wait timeout (15 s)
-const DB_KEY = "tabletap:v1:db";
-const SESSION_KEY = "tabletap:v1:sessionId";
 const CART_PREFIX = "tabletap:v1:cart:";
-const PENDING_PREFIX = "tabletap:v1:pending:";
 
 let browser = null;
 let server = null;
@@ -194,8 +191,14 @@ async function openCounter(ctx, h) {
   const page = await h.newPage(ctx);
   await page.setViewportSize({ width: 1280, height: 900 });
   await page.goto(baseUrl + "/counter.html", { waitUntil: "domcontentloaded" });
-  await page.waitForSelector("#view-login:not([hidden])", { timeout: T });
-  await page.click("#btn-login");
+  // Local Mode remembers the staff flag: a second counter tab in the same context opens the
+  // counter directly instead of showing the sign-in view.
+  await page.waitForFunction(() => {
+    const login = document.getElementById("view-login");
+    const counter = document.getElementById("view-counter");
+    return (login && !login.hidden) || (counter && !counter.hidden);
+  }, null, { timeout: T });
+  if (await page.isVisible("#view-login")) await page.click("#btn-login");
   await page.waitForSelector("#view-counter:not([hidden])", { timeout: T });
   return page;
 }
@@ -370,6 +373,17 @@ await run("T08", "Second customer sees Table 4 in use, then the 12-card picker",
   h.check("T08 picker marks Table 6 Free", (await txt(guest, '#picker-list button.picker-card[data-table-id="t6"] .badge')) === "Free", await txt(guest, '#picker-list button.picker-card[data-table-id="t6"] .badge'));
   const free = await guest.locator('#picker-list button.picker-card .badge', { hasText: "Free" }).count();
   h.check("T08 exactly 11 Free badges, 1 Occupied", free === 11, "free=" + free);
+
+  // A picker card for an occupied table must still navigate and let the normal in-use flow answer.
+  // Use a third guest identity so this stays a real "other customer" check (the Pick Another Table
+  // button navigates to "./", which drops the ?as= suffix by design — see report observation O-01).
+  const pickerPage = await h.newPage(ctx);
+  await pickerPage.goto(baseUrl + "/?as=guest3", { waitUntil: "domcontentloaded" });
+  await pickerPage.waitForSelector("#view-picker:not([hidden])", { timeout: T });
+  h.check("T08 guest3 picker marks Table 4 Occupied", (await txt(pickerPage, '#picker-list button.picker-card[data-table-id="t4"] .badge')) === "Occupied");
+  await pickerPage.click('#picker-list button.picker-card[data-table-id="t4"]');
+  await pickerPage.waitForSelector("#view-in-use:not([hidden])", { timeout: T });
+  h.check("T08 picking the Occupied card lands on the in-use view", (await txt(pickerPage, "#in-use-message")) === "Table 4 is currently in use", await txt(pickerPage, "#in-use-message"));
 });
 
 /* ---------- T13: bad ?table= values fall back to the picker ---------- */
@@ -601,15 +615,31 @@ await run("T21", "Keyboard-only operation, focus return and reduced motion", asy
     probe.className = "ready-banner";
     probe.textContent = "probe";
     document.body.appendChild(probe);
-    const banner = getComputedStyle(probe);
+    const bannerStyle = getComputedStyle(probe);
+    const bannerAnimation = bannerStyle.animationName;
+    const bannerDuration = bannerStyle.animationDuration;
+    probe.remove();
     const btn = getComputedStyle(document.getElementById("btn-begin-order"));
     const dialog = getComputedStyle(document.getElementById("item-sheet"));
-    probe.remove();
-    return { bannerAnimation: banner.animationName, bannerDuration: banner.animationDuration, btnTransition: btn.transitionDuration, dialogAnimation: dialog.animationDuration };
+    return { bannerAnimation, bannerDuration, btnTransition: btn.transitionDuration, dialogAnimation: dialog.animationDuration };
   });
   h.check("T21 .ready-banner animation is disabled under reduced motion", motion.bannerAnimation === "none", JSON.stringify(motion));
   h.check("T21 transitions are effectively instant under reduced motion", parseFloat(motion.btnTransition) <= 0.001, motion.btnTransition);
   h.check("T21 dialog entry animation is effectively instant", parseFloat(motion.dialogAnimation) <= 0.001, motion.dialogAnimation);
+
+  // Baseline contrast: without the preference the same element animates, so the check above is meaningful.
+  const plainCtx = await h.newContext();
+  const plainPage = await openCustomer(plainCtx, h, "table=5");
+  const baseline = await plainPage.evaluate(() => {
+    const probe = document.createElement("p");
+    probe.className = "ready-banner";
+    document.body.appendChild(probe);
+    const style = getComputedStyle(probe);
+    const result = { animationName: style.animationName, animationDuration: style.animationDuration };
+    probe.remove();
+    return result;
+  });
+  h.check("T21 baseline (no reduced motion) .ready-banner does animate", baseline.animationName === "ready-glow", JSON.stringify(baseline));
 
   const counter = await h.newPage(ctx);
   counter.setDefaultTimeout(T);
@@ -791,6 +821,8 @@ await run("E04", "Two tabs of one customer share the cart and a single order", a
   h.check("E04 tab B sees tab A's cart", (await txt(pageB, "#cart-count")) === "1 item", await txt(pageB, "#cart-count"));
 
   await addViaSheet(pageB, "double-espresso");
+  const staleOnA = await txt(pageA, "#cart-count");
+  h.check("E04 tab A is not live-synced until a reload (observation O-02)", staleOnA === "1 item", "tab A shows " + staleOnA + " before reload");
   await pageA.reload({ waitUntil: "domcontentloaded" });
   await pageA.waitForSelector("#view-session:not([hidden])", { timeout: T });
   h.check("E04 tab A reload sees both items", (await txt(pageA, "#cart-count")) === "2 items", await txt(pageA, "#cart-count"));
@@ -819,6 +851,195 @@ await run("E05", "Offline during Confirm in Local Mode: order still succeeds (Cl
   const db = await readDb(page);
   h.check("E05 one order recorded while offline", Object.keys(db.orders || {}).length === 1, "orders=" + Object.keys(db.orders || {}).length);
   await ctx.setOffline(false);
+});
+
+/* ---------- E06: Confirm racing a staff Clear Table ---------- */
+await run("E06", "Confirm racing Clear Table leaves no open order on a cleared table", async (rec, h) => {
+  const ctx = await h.newContext();
+  const page = await openCustomer(ctx, h, "table=5");
+  await addViaSheet(page, "flat-white");
+  await page.click("#btn-begin-order");
+  await page.waitForSelector("#review-sheet[open]", { timeout: T });
+
+  const counter = await openCounter(ctx, h);
+  const clearFlow = (async () => {
+    await counter.click('#tables-grid .table-card[data-table-id="t5"] [data-action="clear-table"]');
+    await counter.waitForSelector("#clear-dialog[open]", { timeout: T });
+    await counter.click("#btn-clear-confirm");
+  })();
+  const confirmFlow = (async () => { await page.click("#btn-confirm-send").catch(() => {}); })();
+  await Promise.all([clearFlow, confirmFlow]);
+
+  await counter.waitForFunction(() => {
+    const card = document.querySelector('#tables-grid .table-card[data-table-id="t5"]');
+    return card && card.getAttribute("data-stored-status") === "free";
+  }, null, { timeout: T });
+  await page.waitForSelector("#view-closed:not([hidden])", { timeout: T });
+  await page.waitForTimeout(500);
+
+  const db = await readDb(page);
+  const orders = Object.values(db.orders || {});
+  const openOrders = orders.filter((o) => ["pending", "preparing", "ready"].includes(o.status));
+  h.check("E06 table is free after the race", db.tables.t5.status === "free", JSON.stringify(db.tables.t5));
+  h.check("E06 no open order survives on a cleared table", openOrders.length === 0, openOrders.map((o) => o.orderId + ":" + o.status).join(",") || "none");
+  h.check("E06 never more than one order created", orders.length <= 1, "orders=" + orders.length);
+  h.check("E06 phone ends on Session Closed", (await txt(page, "#closed-title")).includes("Session Closed"));
+});
+
+/* ---------- E07: note length limits are enforced server-side ---------- */
+await run("E07", "Over-long item and kitchen notes are cut to their 100/200 limits", async (rec, h) => {
+  const longItemNote = "A".repeat(130);
+  const longKitchenNote = "B".repeat(250);
+  const ctx = await h.newContext();
+  const page = await openCustomer(ctx, h, "table=5");
+  await page.click('#menu-list .menu-card[data-item-id="flat-white"] .menu-card-title');
+  await page.waitForSelector("#item-sheet[open]", { timeout: T });
+  await page.fill("#item-note", longItemNote);
+  const typed = await page.inputValue("#item-note");
+  h.check("E07 note field caps the typed value at 100", typed.length <= 100, "value length=" + typed.length);
+  await page.click("#item-add-btn");
+  await page.waitForFunction(() => !document.getElementById("item-sheet").open, null, { timeout: T });
+  await page.click("#btn-begin-order");
+  await page.waitForSelector("#review-sheet[open]", { timeout: T });
+  await page.fill("#review-kitchen-note", longKitchenNote);
+  const typedKitchen = await page.inputValue("#review-kitchen-note");
+  h.check("E07 kitchen note field caps the typed value at 200", typedKitchen.length <= 200, "value length=" + typedKitchen.length);
+  await page.click("#btn-confirm-send");
+  await page.waitForFunction(() => document.querySelectorAll("#tracker-list .order-card").length === 1, null, { timeout: T });
+  const db = await readDb(page);
+  const order = Object.values(db.orders || {})[0];
+  const itemNote = order && order.items && order.items[0] ? order.items[0].note : "";
+  h.check("E07 stored item note is at most 100 characters", itemNote.length <= 100 && itemNote.length > 0, "stored length=" + itemNote.length);
+  h.check("E07 stored kitchen note is at most 200 characters", String(order && order.kitchenNote || "").length <= 200 && String(order && order.kitchenNote || "").length > 0, "stored length=" + String(order && order.kitchenNote || "").length);
+});
+
+/* ---------- E08: one live table per customer (UI rule) ---------- */
+await run("E08", "A customer holding Table 5 who opens Table 6 is told to see staff", async (rec, h) => {
+  const ctx = await h.newContext();
+  const page = await openCustomer(ctx, h, "table=5");
+  await page.goto(baseUrl + "/?table=6", { waitUntil: "domcontentloaded" });
+  await page.waitForSelector("#view-in-use:not([hidden])", { timeout: T });
+  const message = await txt(page, "#in-use-message");
+  h.check("E08 message names Table 5 as already held", message.includes("You already hold Table 5"), message);
+  h.check("E08 message asks the guest to see staff", message.includes("see staff"), message);
+  const db = await readDb(page);
+  h.check("E08 Table 6 was not reserved", !db.tables.t6 || db.tables.t6.status !== "reserved", JSON.stringify(db.tables.t6));
+});
+
+/* ---------- E09: expired seating (3 h idle) locks ordering ---------- */
+await run("E09", "Idle past the 3 hour limit shows the expired banner and locks ordering", async (rec, h) => {
+  const ctx = await h.newContext();
+  const page = await openCustomer(ctx, h, "table=5");
+  await addViaSheet(page, "flat-white");
+  const stale = await page.evaluate(() => {
+    const db = JSON.parse(localStorage.getItem("tabletap:v1:db"));
+    const old = Date.now() - 4 * 60 * 60 * 1000;
+    db.tables.t5.lastActivityAt = old;
+    db.tables.t5.reservedAt = old;
+    localStorage.setItem("tabletap:v1:db", JSON.stringify(db));
+    return old;
+  });
+  h.check("E09 test made the seating older than the idle limit", Number.isFinite(stale));
+  await page.reload({ waitUntil: "domcontentloaded" });
+  await page.waitForSelector("#view-session:not([hidden])", { timeout: T });
+  await page.waitForSelector("#expired-banner:not([hidden])", { timeout: T });
+  h.check("E09 expired banner is visible", await page.isVisible("#expired-banner"));
+  h.check("E09 Begin Order locked by expiry", await page.isDisabled("#btn-begin-order"));
+  h.check("E09 Begin Order explains the timeout", (await txt(page, "#btn-begin-order")).includes("timed out, please ask staff"), await txt(page, "#btn-begin-order"));
+  const actionsDisabled = await page.evaluate(() => Array.from(document.querySelectorAll("#menu-list .menu-card-actions button")).every((b) => b.disabled));
+  h.check("E09 every Add/stepper menu action is disabled", actionsDisabled);
+  const waiterDisabled = await page.evaluate(() => Array.from(document.querySelectorAll("#waiter-buttons button")).every((b) => b.disabled));
+  h.check("E09 waiter request buttons are disabled", waiterDisabled);
+  await page.click('#menu-list .menu-card[data-item-id="spanish-latte"] .menu-card-title');
+  await page.waitForSelector("#item-sheet[open]", { timeout: T });
+  h.check("E09 Add to Order inside the item sheet is disabled", await page.isDisabled("#item-add-btn"));
+  await page.keyboard.press("Escape");
+  h.check("E09 cart is preserved while expired", (await txt(page, "#cart-count")) === "1 item", await txt(page, "#cart-count"));
+});
+
+/* ---------- E10: corrupt local data -> error view -> reset -> usable ---------- */
+await run("E10", "Corrupt local data shows the reset view and reset repairs it", async (rec, h) => {
+  const ctx = await h.newContext();
+  const page = await openCustomer(ctx, h, "table=5");
+  await page.evaluate(() => localStorage.setItem("tabletap:v1:db", "{this is not json"));
+  await page.reload({ waitUntil: "domcontentloaded" });
+  await page.waitForSelector("#data-error:not([hidden])", { timeout: T });
+  h.check("E10 corrupt data shows the data-error view", await page.isVisible("#data-error"));
+  h.check("E10 title explains local data is unreadable", (await txt(page, "#data-error-title")).includes("unreadable"), await txt(page, "#data-error-title"));
+  h.check("E10 reset button offers to repair local data", (await txt(page, "#btn-reset-data")) === "Reset local data", await txt(page, "#btn-reset-data"));
+  await page.click("#btn-reset-data");
+  // A refresh must not silently re-reserve: this tab remembers its ended visit, so it shows Closed.
+  await page.waitForSelector("#view-closed:not([hidden])", { timeout: T });
+  h.check("E10 after reset the tab shows Session Closed (no silent re-reserve)", (await txt(page, "#closed-title")).includes("Session Closed"), await txt(page, "#closed-title"));
+  await page.click("#btn-start-new-order");
+  await page.waitForSelector("#view-session:not([hidden])", { timeout: T });
+  const db = await readDb(page);
+  h.check("E10 Start New Order re-reserves on a repaired database", Boolean(db && !db.__parseError && db.tables && db.tables.t5 && db.tables.t5.status === "reserved"), JSON.stringify(db && db.tables && db.tables.t5));
+});
+
+/* ---------- E11: a brand-new tab after a clear still refuses to re-reserve ---------- */
+await run("E11", "New tab after a clear stays on Session Closed (persistent ended-visit hint)", async (rec, h) => {
+  const ctx = await h.newContext();
+  const page = await openCustomer(ctx, h, "table=5");
+  const firstSeating = (await readDb(page)).tables.t5.seatingId;
+
+  const counter = await openCounter(ctx, h);
+  await counter.click('#tables-grid .table-card[data-table-id="t5"] [data-action="clear-table"]');
+  await counter.waitForSelector("#clear-dialog[open]", { timeout: T });
+  await counter.click("#btn-clear-confirm");
+  await counter.waitForFunction(() => {
+    const card = document.querySelector('#tables-grid .table-card[data-table-id="t5"]');
+    return card && card.getAttribute("data-stored-status") === "free";
+  }, null, { timeout: T });
+  await page.waitForSelector("#view-closed:not([hidden])", { timeout: T });
+  h.check("E11 the tab that saw the clear shows Session Closed", (await txt(page, "#closed-title")).includes("Session Closed"));
+
+  const fresh = await h.newPage(ctx);
+  await fresh.goto(baseUrl + "/?table=5", { waitUntil: "domcontentloaded" });
+  await fresh.waitForSelector("#view-closed:not([hidden])", { timeout: T });
+  const dbAfter = await readDb(fresh);
+  h.check("E11 a brand-new tab also shows Session Closed", (await txt(fresh, "#closed-title")).includes("Session Closed"), await txt(fresh, "#closed-title"));
+  h.check("E11 the brand-new tab did not silently re-reserve", !dbAfter.tables.t5 || dbAfter.tables.t5.status === "free", JSON.stringify(dbAfter.tables.t5));
+
+  await fresh.click("#btn-start-new-order");
+  await fresh.waitForSelector("#view-session:not([hidden])", { timeout: T });
+  const secondSeating = (await readDb(fresh)).tables.t5.seatingId;
+  h.check("E11 Start New Order starts a fresh seating", Boolean(secondSeating && secondSeating !== firstSeating), firstSeating + " -> " + secondSeating);
+  h.check("E11 fresh visit starts with an empty cart", (await txt(fresh, "#cart-count")) === "0 items", await txt(fresh, "#cart-count"));
+});
+
+/* ---------- E12: two staff screens pressing the same status button ---------- */
+await run("E12", "Two counter tabs pressing the same status button: one transition, no crash", async (rec, h) => {
+  const ctx = await h.newContext();
+  const customer = await openCustomer(ctx, h, "table=5");
+  await addViaSheet(customer, "flat-white");
+  await customer.click("#btn-begin-order");
+  await customer.waitForSelector("#review-sheet[open]", { timeout: T });
+  await confirmReview(customer, 1);
+
+  const counterA = await openCounter(ctx, h);
+  const counterB = await openCounter(ctx, h);
+  for (const counter of [counterA, counterB]) {
+    await counter.waitForSelector('#board-new .ticket[data-order-id="TT-1001"]', { timeout: T });
+  }
+  const pressStart = (page) => page.evaluate(() => {
+    const button = document.querySelector('#board-new .ticket[data-order-id="TT-1001"] [data-action="next-status"]');
+    if (button) button.click();
+  });
+  await Promise.all([pressStart(counterA), pressStart(counterB)]);
+
+  await counterA.waitForSelector('#board-preparing .ticket[data-order-id="TT-1001"]', { timeout: T });
+  const db = await readDb(customer);
+  const order = Object.values(db.orders || {}).find((o) => o.orderId === "TT-1001");
+  h.check("E12 the order moved exactly once (status preparing)", Boolean(order && order.status === "preparing"), order && order.status);
+  const totalA = await count(counterA, "#kitchen-board .ticket");
+  const totalB = await count(counterB, "#kitchen-board .ticket");
+  h.check("E12 no duplicate ticket on either counter", totalA === 1 && totalB === 1, "A=" + totalA + " B=" + totalB);
+  await counterA.waitForTimeout(400);
+  const refusalSeen = await Promise.all([counterA, counterB].map((p) => p.evaluate(() => (document.getElementById("live-region").textContent || "").includes("Cannot move order"))));
+  h.check("E12 the losing press was refused gracefully (announced, not crashed)", refusalSeen.some(Boolean), "announced on A=" + refusalSeen[0] + ", B=" + refusalSeen[1]);
+  const errors = rec.logs.filter((l) => !rec.ignoredLabels.has(l.label));
+  h.check("E12 no console/page errors from the double press", errors.length === 0, errors.length === 0 ? "0 errors" : JSON.stringify(errors.slice(0, 3)));
 });
 
 } // end runAllTests()

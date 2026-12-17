@@ -1,5 +1,5 @@
 ﻿/* ==========================================================================
-   TableTap â€” styles.css (B5 Design)
+   TableTap — styles.css (B5 Design)
    Dark-only liquid-glass surfaces with light neumorphic depth.
    Styles the class vocabulary frozen in contract.md Â§9 plus the element ids
    and data-attributes used by index.html / counter.html and customer.js /
@@ -76,7 +76,7 @@
   --font-ui: "Plus Jakarta Sans", system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
   --font-mono: "JetBrains Mono", ui-monospace, "Cascadia Mono", Consolas, "Liberation Mono", monospace;
 
-  /* Depth â€” light neumorphism: dark grounded drop + faint top highlight */
+  /* Depth — light neumorphism: dark grounded drop + faint top highlight */
   --shadow-raised:
     0 10px 24px -8px rgba(0, 0, 0, 0.55),
     0 3px 8px rgba(0, 0, 0, 0.35),
@@ -670,7 +670,7 @@ code, pre, kbd, samp { font-family: var(--font-mono); }
   .menu-card:hover { border-color: rgba(255, 255, 255, 0.17); transform: translateY(-1px); }
 }
 .menu-card-main { display: flex; flex-direction: column; gap: 4px; min-width: 0; }
-.menu-card-title { font-size: 1.03rem; font-weight: 700; color: var(--text); line-height: 1.25; }
+.menu-card-title { font-size: 1.03rem; font-weight: 700; color: var(--text); line-height: 1.25; min-height: 44px; padding: 10px 0 8px; display: flex; align-items: center; }
 .menu-card-title[role="button"], button.menu-card-title { background: none; border: 0; padding: 0; text-align: left; font: inherit; cursor: pointer; }
 .menu-card-desc { font-size: 0.87rem; line-height: 1.45; color: var(--text-soft); }
 .menu-card-tags { display: flex; flex-wrap: wrap; gap: 5px; margin-top: 2px; }
@@ -1200,7 +1200,7 @@ dialog > h2, dialog > .dialog-title, dialog > .section-title { margin: 0 0 12px;
 .kpi-card:nth-child(3)::before { background: linear-gradient(90deg, transparent, var(--st-pending), transparent); }
 .kpi-card:nth-child(4)::before { background: linear-gradient(90deg, transparent, var(--st-preparing), transparent); }
 .kpi-card:nth-child(5)::before { background: linear-gradient(90deg, transparent, var(--st-ready), transparent); }
-.kpi-label { font-size: 0.78rem; font-weight: 500; color: var(--muted); line-height: 1.3; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.kpi-label { font-size: 0.78rem; font-weight: 500; color: var(--muted); line-height: 1.3; overflow-wrap: anywhere; }
 .kpi-value {
   font-family: var(--font-mono);
   font-weight: 700;
@@ -1407,7 +1407,7 @@ dialog > h2, dialog > .dialog-title, dialog > .section-title { margin: 0 0 12px;
 .ticket-lines { display: flex; flex-direction: column; gap: 5px; font-size: 0.88rem; line-height: 1.45; }
 .ticket-line { display: flex; flex-direction: column; gap: 1px; padding: 4px 0; border-bottom: 1px dashed rgba(255, 255, 255, 0.07); }
 .ticket-line:last-child { border-bottom: 0; }
-.ticket-line-main { display: block; }
+.ticket-line-main { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0 6px; }
 .ticket-line-qty { font-family: var(--font-mono); font-weight: 700; color: var(--accent); margin-right: 6px; font-variant-numeric: tabular-nums; }
 .ticket-line-name { font-weight: 600; color: var(--text); }
 .ticket-line-mods { display: block; font-size: 0.78rem; color: #ffd28a; line-height: 1.4; padding-left: 1px; }

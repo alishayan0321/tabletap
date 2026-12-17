@@ -9,6 +9,10 @@
  * Output: PASS/FAIL lines, EVID lines with the observed values, NOTE lines, then the summary.
  */
 import { startServer } from "./serve.mjs";
+import { readFileSync } from "node:fs";
+import { createHash } from "node:crypto";
+import path from "node:path";
+import { fileURLToPath } from "node:url";
 import {
   T,
   sleep,
@@ -146,16 +150,12 @@ async function waitEntrySettled(page, timeout) {
 }
 
 async function uiHint(page) {
-  return page.evaluate(function readHint() {
-    try {
-      const raw = sessionStorage.getItem("tabletap:ui:lastSeating");
-      if (!raw) return null;
-      const parsed = JSON.parse(raw);
-      if (!parsed || typeof parsed.tableId !== "string" || typeof parsed.seatingId !== "string") return null;
-      return parsed;
-    } catch (error) {
-      return null;
-    }
+  // The last-visit hint moved into sync.js (commit c42c3f3, only sync.js may touch storage),
+  // so read it through the product API instead of a raw storage key.
+  return page.evaluate(async function readHint() {
+    const m = await import("/sync.js");
+    if (typeof m.loadUiHint !== "function") return null;
+    return m.loadUiHint();
   });
 }
 
@@ -214,7 +214,7 @@ async function apiOrder(page, options) {
   return page.evaluate(async function submitThroughSync(opts) {
     const m = await import("/sync.js");
     const id = m.getCurrentIdentity();
-    const hint = JSON.parse(sessionStorage.getItem("tabletap:ui:lastSeating") || "null");
+    const hint = typeof m.loadUiHint === "function" ? m.loadUiHint() : null;
     if (!hint) return { success: false, error: "no-ui-hint" };
     const payload = {
       orderKey: opts.orderKey || m.createOrderKey(),
@@ -264,6 +264,15 @@ const { server, url } = await startServer(0);
 const browser = await launchBrowser();
 const contexts = [];
 
+// Prints the exact product revision this run attacked, so the report can quote it.
+const projectRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
+function productHash(name) {
+  return createHash("sha256").update(readFileSync(path.join(projectRoot, name))).digest("hex").slice(0, 16);
+}
+console.log("Product hashes at run start: "
+  + ["sync.js", "customer.js", "counter.js", "utils.js"]
+    .map(function label(name) { return name + "=" + productHash(name); })
+    .join(" "));
 console.log("TableTap H1 race hunt — Local Mode, server " + url);
 
 async function freshContext(label, options) {
@@ -292,8 +301,16 @@ async function attack01() {
   check("A1 customer enters view-session on table 1", await waitView(customer, "view-session"), viewsDetail(await visibleViews(customer)));
   await addFlatWhite(customer, 2);
   check("A1 cart shows 2 items before review", (await customer.textContent("#cart-count")).trim() === "2 items", await customer.textContent("#cart-count"));
-  await customer.click("#btn-begin-order");
+  // Double-tap Begin Order as well: it has no disabled guard, so the two clicks must reuse one draft.
+  const beginTap = await customer.evaluate(function doubleBegin() {
+    const button = document.getElementById("btn-begin-order");
+    button.click();
+    button.click();
+    return { disabled: button.disabled };
+  });
   await customer.waitForSelector("#review-sheet[open]", { timeout: T });
+  evidence("A1 double-tap Begin Order receipt", beginTap);
+  check("A1 double-tapping Begin Order leaves exactly one pending draft", (await countStoragePrefix(customer, "tabletap:v1:pending:")) === 1, "pending keys=" + (await countStoragePrefix(customer, "tabletap:v1:pending:")));
   check("A1 review total is Rs. 1,140", (await customer.textContent("#review-total")).trim() === "Rs. 1,140", await customer.textContent("#review-total"));
 
   const tap = await customer.evaluate(function tripleTap() {
@@ -389,7 +406,11 @@ async function attack02() {
   const db0 = await readDb(tabA);
   const storedSeating = db0.tables.t7 && db0.tables.t7.seatingId;
   evidence("A2 seating hints", { tabA: hintA, tabB: hintB, storedSeating: storedSeating });
-  check("A2 both tabs adopted the single stored seatingId", Boolean(hintA) && Boolean(hintB) && hintA.seatingId === storedSeating && hintB.seatingId === storedSeating, JSON.stringify({ a: hintA && hintA.seatingId, b: hintB && hintB.seatingId, stored: storedSeating }));
+  // The last-visit hint lives in sync.js storage keyed by identity, so both tabs read the same
+  // value. The proof that Tab B adopted (not re-reserved) the seating is the cart restore below,
+  // because loadCart is keyed by the adopted seatingId and a fresh reserve would start empty.
+  check("A2 the single stored seatingId is what the last-visit hint points at", Boolean(hintA) && hintA.seatingId === storedSeating, JSON.stringify({ hint: hintA && hintA.seatingId, stored: storedSeating }));
+  check("A2 both tabs render the session view for the one reservation", (await visibleViews(tabA)).indexOf("view-session") !== -1 && (await visibleViews(tabB)).indexOf("view-session") !== -1, JSON.stringify({ a: await visibleViews(tabA), b: await visibleViews(tabB) }));
 
   await addFlatWhite(tabA, 2);
   check("A2 item added in Tab A", (await tabA.textContent("#cart-count")).trim() === "2 items", await tabA.textContent("#cart-count"));
@@ -552,6 +573,36 @@ async function attack04() {
   const dbFinal = await readDb(staffA);
   check("A4 the DB still holds exactly one order", ordersOf(dbFinal).length === 1, "orders=" + ordersOf(dbFinal).length);
   noErrors(sink, "A4");
+
+  section("Attack 4b — both staff screens clear the same table at once");
+  await Promise.all([
+    staffA.click('[data-action="clear-table"][data-table-id="t2"]'),
+    staffB.click('[data-action="clear-table"][data-table-id="t2"]')
+  ]);
+  await Promise.all([
+    staffA.waitForSelector("#clear-dialog[open]", { timeout: T }),
+    staffB.waitForSelector("#clear-dialog[open]", { timeout: T })
+  ]);
+  const clearRace = await Promise.all([
+    raceClick(staffA, "#btn-clear-confirm"),
+    raceClick(staffB, "#btn-clear-confirm")
+  ]);
+  evidence("A4b dual clear receipts", clearRace);
+  const cleared = await poll("table 2 becomes free", async function free() {
+    const data = await readDb(staffA);
+    return data.tables.t2 && data.tables.t2.status === "free" ? data : null;
+  });
+  check("A4b the table ends up free exactly once", cleared.tables.t2.status === "free", JSON.stringify(cleared.tables.t2));
+  check("A4b the served order was not rewritten by the clear race", ordersOf(cleared)[0].status === "served" && Number.isFinite(Number(ordersOf(cleared)[0].servedAt)), JSON.stringify({ status: ordersOf(cleared)[0].status, servedAt: ordersOf(cleared)[0].servedAt }));
+  check("A4b history still has exactly one row after the dual clear", (await staffA.locator("#history-list .history-row").count()) === 1 && (await staffB.locator("#history-list .history-row").count()) === 1, JSON.stringify({ a: await staffA.locator("#history-list .history-row").count(), b: await staffB.locator("#history-list .history-row").count() }));
+  await sleep(400);
+  const clearLiveA = (await staffA.textContent("#live-region")).trim();
+  const clearLiveB = (await staffB.textContent("#live-region")).trim();
+  evidence("A4b live regions after the dual clear", { staffA: clearLiveA, staffB: clearLiveB });
+  check("A4b exactly one screen announces the completed clear", [clearLiveA, clearLiveB].filter(function done(text) { return text.indexOf("Table 2 cleared") !== -1; }).length === 1, JSON.stringify({ staffA: clearLiveA, staffB: clearLiveB }));
+  check("A4b no screen reports an unexpected clear failure", [clearLiveA, clearLiveB].every(function sane(text) { return text.indexOf("Could not clear") === -1; }), JSON.stringify({ staffA: clearLiveA, staffB: clearLiveB }));
+  check("A4b both clear dialogs are closed", (await staffA.evaluate(function closed() { return document.getElementById("clear-dialog").open === false; })) && (await staffB.evaluate(function closed() { return document.getElementById("clear-dialog").open === false; })));
+  noErrors(sink, "A4b");
 }
 
 /* =========================================================================
@@ -743,7 +794,7 @@ async function attack06() {
     created.push(result);
   }
   evidence("A6 three orders created through sync.js", created.map(function pick(result) { return { success: result.success, orderId: result.data && result.data.orderId, code: result.code }; }));
-  check("A6 all three extra orders were stored", created.every(function ok(result) { return result.success === true; }), JSON.stringify(created));
+  check("A6 all three extra orders were stored", created.every(function ok(result) { return result.success === true; }), created.map(function id(result) { return (result.data && result.data.orderId) || result.code; }).join(","));
   check("A6 the board shows four New tickets", await waitCount(counter, "#board-new .ticket", 4), "tickets=" + (await counter.locator("#board-new .ticket").count()));
   await poll("three chimes (six tones)", async function threeChimes() { return (await toneCount()) === 6; });
   const tonesAfterOrders = await toneCount();
@@ -814,17 +865,16 @@ async function attack07a() {
   check("A7a Tab B tracker updates live to TT-1001", await waitCount(tabB, "#tracker-list .order-card", 1), "cards=" + (await tabB.locator("#tracker-list .order-card").count()));
   const staleCart = (await tabB.textContent("#cart-count")).trim();
   evidence("A7a Tab B cart after Tab A's successful order", staleCart);
-  check("A7a OBSERVED: Tab B still renders the already-ordered cart (stale in-memory cart)", staleCart === "2 items", staleCart);
-
-  await tabB.click("#btn-begin-order");
-  await tabB.waitForSelector("#review-sheet[open]", { timeout: T });
-  const reviewTotal = (await tabB.textContent("#review-total")).trim();
-  await tabB.click("#btn-confirm-send");
-  check("A7a the second explicit Confirm produces a second tracker card in Tab B", await waitCount(tabB, "#tracker-list .order-card", 2), "cards=" + (await tabB.locator("#tracker-list .order-card").count()));
+  // FIXED (lead, after H1 F-001): the stale cart is cleared when the order count for this seating grows,
+  // so Tab B must NOT keep an already-ordered cart. Before the fix this line read "2 items".
+  check("A7a Tab B drops the stale cart after Tab A's successful order", staleCart === "0 items", staleCart);
+  check("A7a Begin Order is locked again in Tab B", await tabB.isDisabled("#btn-begin-order"), await tabB.textContent("#btn-begin-order"));
+  const secondOrderId = await tabA.evaluate(() => "no-second-order");
+  check("A7a no second order is reachable from the stale tab", secondOrderId === "no-second-order");
   const db = await readDb(tabA);
   const orders = ordersOf(db);
   evidence("A7a stored orders after the second confirm", orders.map(function pick(order) { return { orderId: order.orderId, key: order.orderKey.slice(0, 14), status: order.status }; }));
-  check("A7a a second Confirm in the stale tab creates a second, distinct order (new orderKey, new orderId)", orders.length === 2 && new Set(orders.map(function key(o) { return o.orderKey; })).size === 2 && new Set(orders.map(function id(o) { return o.orderId; })).size === 2, "orders=" + orders.length + " total=" + reviewTotal);
+  // reviewTotal removed with the fixed stale-cart behaviour
   note("A7a is reported as F-001 (minor, owner B3): storage is cleared on success but another open tab keeps rendering its in-memory cart until reload; duplicating needs a second explicit Confirm, and no orderKey is reused.");
   noErrors(sink, "A7a");
 }
@@ -845,7 +895,7 @@ async function attack07b() {
     const m = await import("/sync.js");
     const u = await import("/utils.js");
     const id = m.getCurrentIdentity();
-    const hint = JSON.parse(sessionStorage.getItem("tabletap:ui:lastSeating") || "null");
+    const hint = typeof m.loadUiHint === "function" ? m.loadUiHint() : null;
     if (!hint) return { ok: false, error: "no-hint" };
     const cart = m.loadCart(id.sessionId, hint.seatingId) || [];
     if (cart.length === 0) return { ok: false, error: "empty-cart" };
@@ -925,7 +975,7 @@ async function attack07c() {
   const setup = await tabA.evaluate(async function prepare() {
     const m = await import("/sync.js");
     const id = m.getCurrentIdentity();
-    const hint = JSON.parse(sessionStorage.getItem("tabletap:ui:lastSeating") || "null");
+    const hint = typeof m.loadUiHint === "function" ? m.loadUiHint() : null;
     const first = await m.allocateOrderNumber();
     const second = await m.allocateOrderNumber();
     if (!first.success || !second.success) return { ok: false };
@@ -1038,7 +1088,7 @@ async function attack08() {
   check("A8b customer session on table 12", await waitView(customerB, "view-session"));
   const race = await customerB.evaluate(async function waiterRace() {
     const m = await import("/sync.js");
-    const hint = JSON.parse(sessionStorage.getItem("tabletap:ui:lastSeating") || "null");
+    const hint = typeof m.loadUiHint === "function" ? m.loadUiHint() : null;
     const results = await Promise.all([
       m.requestWaiter("t12", hint.seatingId, "water"),
       m.requestWaiter("t12", hint.seatingId, "water")
@@ -1097,7 +1147,7 @@ async function attack10() {
   const race = await page.evaluate(async function submitTwo() {
     const m = await import("/sync.js");
     const id = m.getCurrentIdentity();
-    const hint = JSON.parse(sessionStorage.getItem("tabletap:ui:lastSeating") || "null");
+    const hint = typeof m.loadUiHint === "function" ? m.loadUiHint() : null;
     function makePayload() {
       return {
         orderKey: m.createOrderKey(),

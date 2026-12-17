@@ -1,4 +1,4 @@
-/**
+﻿/**
  * TableTap counter page logic: sign-in, table grid, KPIs, kitchen board, history, NFC, dialogs, chimes, timers.
  * Exports nothing; imports CONFIG, utils.js helpers and the sync.js data API only.
  * Never touches storage or Firebase directly, never builds HTML strings, never autoplays audio.
@@ -698,8 +698,10 @@ function buildTicket(key, order, now) {
     const quantity = line.qty === null || line.qty === undefined ? "?" : String(line.qty);
     const name = sanitizeText(line.name) || sanitizeText(line.itemId) || "Unnamed item";
     const lineEl = createEl("div", { className: "ticket-line" });
-    lineEl.appendChild(createEl("span", { className: "ticket-line-qty", text: quantity + "×" }));
-    lineEl.appendChild(createEl("span", { className: "ticket-line-name", text: name }));
+    const mainEl = createEl("div", { className: "ticket-line-main" });
+    mainEl.appendChild(createEl("span", { className: "ticket-line-qty", text: quantity + "×" }));
+    mainEl.appendChild(createEl("span", { className: "ticket-line-name", text: name }));
+    lineEl.appendChild(mainEl);
     const modifiers = Array.isArray(line.modifiers) ? line.modifiers : [];
     const choices = [];
     for (const rawModifier of modifiers) {
@@ -962,8 +964,8 @@ function buildHistoryRow(entry) {
   const verified = verifyOrderTotals(order);
   const number = tableNumber(order.tableId);
   const dateText = entry.timestamp > 0 ? formatDateTime(entry.timestamp) : "Time not recorded";
-  let metaText = "Table " + number + " · " + dateText + " · " + formatMoney(verified.verified.total);
-  metaText += verified.ok ? " · Verified" : " · Price mismatch — stored " + formatMoney(verified.stored.total) + ", using verified total";
+  let metaText = "Table " + number + " Â· " + dateText + " Â· " + formatMoney(verified.verified.total);
+  metaText += verified.ok ? " Â· Verified" : " Â· Price mismatch — stored " + formatMoney(verified.stored.total) + ", using verified total";
   const summary = describeOrderLines(order.items);
   const statusLabel = ORDER_STATUS_LABELS[order.status] || order.status;
   const row = createEl("article", {
@@ -1181,7 +1183,7 @@ async function onClearConfirm() {
     const message = failureMessage(result, "Could not clear Table " + target.tableNumber + ". Please try again.");
     dom.clearDialogError.textContent = message;
     if (result && result.code === "SEATING_CLOSED") {
-      announce(message + " The table list has been refreshed.");
+      announce(message + " — the table list has been refreshed.");
       state.clearTarget = null;
       closeDialog(dom.clearDialog);
     } else {

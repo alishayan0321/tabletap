@@ -362,10 +362,10 @@ try {
     evidence("finishClearTable as customer", JSON.stringify(api.r3));
     evidence("acknowledgeWaiter as customer", JSON.stringify(api.r4));
     check("plain customer identity is not staff", api.who.isStaff === false, JSON.stringify(api.who));
-    check("customer setOrderStatus refused NOT_ALLOWED", api.r1.success === false && api.r1.error === "NOT_ALLOWED" && api.r1.message === "Only staff can change order status", JSON.stringify(api.r1));
-    check("customer beginClearTable refused NOT_ALLOWED", api.r2.success === false && api.r2.error === "NOT_ALLOWED", JSON.stringify(api.r2));
-    check("customer finishClearTable refused NOT_ALLOWED", api.r3.success === false && api.r3.error === "NOT_ALLOWED", JSON.stringify(api.r3));
-    check("customer acknowledgeWaiter refused NOT_ALLOWED", api.r4.success === false && api.r4.error === "NOT_ALLOWED", JSON.stringify(api.r4));
+    check("customer setOrderStatus refused NOT_ALLOWED", api.r1.success === false && api.r1.code === "NOT_ALLOWED" && api.r1.message === "Only staff can change order status", JSON.stringify(api.r1));
+    check("customer beginClearTable refused NOT_ALLOWED", api.r2.success === false && api.r2.code === "NOT_ALLOWED", JSON.stringify(api.r2));
+    check("customer finishClearTable refused NOT_ALLOWED", api.r3.success === false && api.r3.code === "NOT_ALLOWED", JSON.stringify(api.r3));
+    check("customer acknowledgeWaiter refused NOT_ALLOWED", api.r4.success === false && api.r4.code === "NOT_ALLOWED", JSON.stringify(api.r4));
     const db7 = await getDb(customer2);
     evidence("table 7 reserved by the second customer", JSON.stringify(db7.tables.t7));
     check("second customer got a different opaque session id", db7.tables.t7.sessionId !== seating.sessionId && /^s_[0-9a-f]{32}$/.test(db7.tables.t7.sessionId), "t7 session=" + db7.tables.t7.sessionId);
@@ -498,6 +498,51 @@ try {
   });
 
   // -------------------------------------------------------------------------
+  await step("S12b: duplicate human orderId is possible when a client bypasses the UI (spec section 3 vs section 15)", async () => {
+    const dup = await customer.evaluate(async () => {
+      const sync = await import("/sync.js");
+      const db = JSON.parse(localStorage.getItem("tabletap:v1:db"));
+      const table = db.tables.t4;
+      const orderKey = "ok_h2dup" + Math.random().toString(16).slice(2, 10);
+      const result = await sync.submitOrder({
+        orderKey: orderKey,
+        orderId: "TT-1001",
+        tableId: "t4",
+        sessionId: table.sessionId,
+        seatingId: table.seatingId,
+        items: [{ itemId: "double-espresso", name: "Double Espresso", basePrice: 320, unitPrice: 320, qty: 1, modifiers: [], note: "" }],
+        subtotal: 320,
+        taxAmount: 0,
+        total: 320,
+        kitchenNote: ""
+      });
+      return { orderKey, result };
+    });
+    evidence("devtools submitOrder with a copied orderId", JSON.stringify({ orderKey: dup.orderKey, result: dup.result }));
+    check("client accepts a caller-supplied orderId and never consults /meta/orderCounter for uniqueness", dup.result.success === true && dup.result.data && dup.result.data.orderId === "TT-1001" && dup.result.data.status === "pending");
+    const dbAfter = await getDb(counter);
+    const twins = Object.values(dbAfter.orders).filter((o) => o.orderId === "TT-1001");
+    evidence("orders sharing orderId TT-1001", JSON.stringify(twins.map((o) => ({ key: o.orderKey, status: o.status, total: o.total }))));
+    check("two different orderKeys now share orderId TT-1001 (duplicates not prevented)", twins.length === 2);
+    check("order counter did not move for the duplicate (counter=1002)", dbAfter.meta.orderCounter === 1002, "counter=" + dbAfter.meta.orderCounter);
+    await reloadCounter(counter);
+    await counter.waitForSelector('.ticket[data-order-key="' + dup.orderKey + '"]', { timeout: T });
+    const dupTicketId = (await counter.textContent('.ticket[data-order-key="' + dup.orderKey + '"] .ticket-id')).trim();
+    const historyHas = (await counter.textContent("#history-list")).includes("TT-1001");
+    evidence("board vs history after duplicate", "pending ticket id=" + dupTicketId + ", history has TT-1001=" + historyHas);
+    check("counter shows a pending TT-1001 ticket while history also lists a TT-1001", dupTicketId === "TT-1001" && historyHas);
+    await counter.screenshot({ path: path.join(SHOTS, "h2-counter-duplicate-orderid.png") });
+    // Cleanup: remove the forged duplicate so later phases see a clean database.
+    const docClean = await getDb(counter);
+    delete docClean.orders[dup.orderKey];
+    await putDb(counter, docClean);
+    await reloadCounter(counter);
+    await counter.waitForTimeout(300);
+    const dbClean = await getDb(counter);
+    check("duplicate removed (cleanup): exactly one TT-1001 order remains", Object.values(dbClean.orders).filter((o) => o.orderId === "TT-1001").length === 1, "orders=" + Object.keys(dbClean.orders).length);
+  });
+
+  // -------------------------------------------------------------------------
   await step("S13: utils.buildCsv / csvCell edge cases evaluated in the page", async () => {
     const r = await counter.evaluate(async () => {
       const u = await import("/utils.js");
@@ -551,9 +596,10 @@ try {
       status: "pending",
       items: [
         { itemId: "flat-white", name: X5, basePrice: 450, unitPrice: 450, qty: 1, modifiers: [], note: X6 },
-        { itemId: "double-espresso", name: "Double Espresso", basePrice: 320, unitPrice: 320, qty: 1, modifiers: [], note: SQLI }
+        { itemId: "double-espresso", name: "Double Espresso", basePrice: 320, unitPrice: 320, qty: 1, modifiers: [], note: SQLI },
+        { itemId: "mint-lemonade", name: "Mint Lemonade", basePrice: 350, unitPrice: 350, qty: 1, modifiers: [], note: X3 }
       ],
-      subtotal: 770, taxAmount: 0, total: 770,
+      subtotal: 1120, taxAmount: 0, total: 1120,
       kitchenNote: X7,
       createdAt: now, updatedAt: now, servedAt: null, cancelledAt: null
     };
@@ -571,9 +617,10 @@ try {
     check("crafted order: orderId payload is shown literally as ticket id", text.includes('<img src=x onerror="window.__xss=4">') && (await counter.textContent(sel + " .ticket-id")) === X4, await counter.textContent(sel + " .ticket-id"));
     check("crafted order: item name payload shown literally", text.includes(X5));
     check("crafted order: item note payload shown literally", text.includes("Note: " + X6));
+    check("crafted order: '\"><svg onload=...' item note shown literally", text.includes("Note: " + X3));
     check("crafted order: kitchen note payload shown literally", text.includes("Kitchen note: " + X7));
     check("crafted order: \"' OR '1'='1\" item note shown literally (no SQL layer, plain text)", text.includes("Note: " + SQLI));
-    check("crafted order: verified total still recomputed Rs. 770 (450+320)", (await counter.textContent(sel + " .ticket-total")).trim() === "Rs. 770", await counter.textContent(sel + " .ticket-total"));
+    check("crafted order: verified total still recomputed Rs. 1,120 (450+320+350)", (await counter.textContent(sel + " .ticket-total")).trim() === "Rs. 1,120", await counter.textContent(sel + " .ticket-total"));
     check("crafted order: no [data-order-id] HTML breakout - attribute keeps raw string", (await counter.locator(sel).getAttribute("data-order-id")) === X4);
     await counter.screenshot({ path: path.join(SHOTS, "h2-counter-forged-record-literal.png") });
     // Cleanup crafted record so the remaining phases see a clean database.
@@ -604,15 +651,34 @@ try {
     const copyAll = (await counter.textContent("#nfc-message")).trim();
     evidence("copy-all message", copyAll);
     check("Copy All reports success or the fallback message", copyAll === "Copied all table URLs" || copyAll.includes("Could not copy automatically"), copyAll);
+    // Force the Clipboard API to be unavailable, to exercise the documented fallback branch.
+    const forcedOff = await counter.evaluate(() => {
+      try {
+        Object.defineProperty(navigator, "clipboard", { value: undefined, configurable: true });
+        return navigator.clipboard === undefined;
+      } catch (error) {
+        return "error: " + error.message;
+      }
+    });
+    evidence("clipboard forced unavailable", JSON.stringify(forcedOff));
+    await counter.click('#nfc-list [data-action="copy-nfc"][data-table-number="4"]');
+    await counter.waitForFunction(() => (document.getElementById("nfc-message").textContent || "").includes("Could not copy automatically"), null, { timeout: T });
+    const fallback = (await counter.textContent("#nfc-message")).trim();
+    const selection = await counter.evaluate(() => {
+      const el = document.getElementById("nfc-url-4");
+      return { start: el.selectionStart, end: el.selectionEnd, length: el.value.length };
+    });
+    evidence("clipboard-failure fallback", JSON.stringify({ message: fallback, selection: selection }));
+    check("clipboard failure shows the select-and-copy fallback and selects the Table 4 URL", fallback.includes("Could not copy automatically") && fallback.includes("select the link and copy it") && selection.start === 0 && selection.end === selection.length, fallback);
     await counter.screenshot({ path: path.join(SHOTS, "h2-nfc-dialog.png") });
     let popup = null;
     try {
       [popup] = await Promise.all([context.waitForEvent("page", { timeout: 8000 }), counter.click("#btn-open-test-customer")]);
       await popup.waitForURL(/\/\?table=1$/, { timeout: 8000 }).catch(() => {});
       await popup.waitForTimeout(500);
-      const openerPage = await popup.opener();
-      const openerNull = openerPage === null;
-      evidence("test-customer popup", popup.url() + " window.opener===null:" + openerNull);
+      const openerNull = await popup.evaluate(() => window.opener === null);
+      const playwrightOpener = await popup.opener();
+      evidence("test-customer popup", popup.url() + " window.opener===null:" + openerNull + " playwright page.opener() null:" + (playwrightOpener === null));
       check("#btn-open-test-customer opens Table 1 customer page with noopener (opener null)", openerNull === true && popup.url() === url + "/?table=1", popup.url());
       await popup.close();
     } catch (error) {
@@ -649,7 +715,8 @@ try {
     evidence("CONFIG.COUNTER_PIN source line", texts["config.js"].split("\n").find((l) => l.includes("COUNTER_PIN:")).trim());
     evidence("CONFIG.FIREBASE source line", texts["config.js"].split("\n").find((l) => l.includes("FIREBASE:")).trim());
     check("COUNTER_PIN is empty (one-click Local counter, documented convenience only)", /COUNTER_PIN:\s*""/.test(texts["config.js"]));
-    check("all five FIREBASE values are REPLACE_ME placeholders (Local Mode as shipped)", (texts["config.js"].match(/"REPLACE_ME"/g) || []).length === 5, "placeholders=" + (texts["config.js"].match(/"REPLACE_ME"/g) || []).length);
+    const firebaseLine = texts["config.js"].split("\n").find((l) => l.includes("FIREBASE:"));
+    check("all five FIREBASE values are REPLACE_ME placeholders (Local Mode as shipped)", (firebaseLine.match(/"REPLACE_ME"/g) || []).length === 5, "placeholders=" + (firebaseLine.match(/"REPLACE_ME"/g) || []).length);
     check("product JS uses no .innerHTML / insertAdjacentHTML / outerHTML / document.write / eval / new Function", !/\.innerHTML\b|insertAdjacentHTML|\.outerHTML\b|document\.write\(|\beval\(|new Function\b/.test(allCode));
     const sinks = ["customer.js", "counter.js", "utils.js"].map((f) => [f, (texts[f].match(/textContent/g) || []).length, (texts[f].match(/createEl\(/g) || []).length]);
     evidence("textContent/createEl usage counts [file, textContent, createEl]", JSON.stringify(sinks));
@@ -663,6 +730,7 @@ try {
   // -------------------------------------------------------------------------
   await step("S17: static review of database.rules.json (deny-by-default, actors, shapes) - NOT executed against Firebase", async () => {
     const raw = await fs.readFile(path.join(PROJECT_ROOT, "database.rules.json"), "utf8");
+    const syncRaw = await fs.readFile(path.join(PROJECT_ROOT, "sync.js"), "utf8");
     const rules = JSON.parse(raw).rules;
     const staff = rules.staff, meta = rules.meta, tables = rules.tables, orders = rules.orders, ok = orders.$orderKey;
     evidence("root rules", JSON.stringify({ read: rules[".read"], write: rules[".write"] }));
@@ -686,6 +754,10 @@ try {
     evidence("tables waiter write", tables.$tableId.waiter[".write"]);
     check("/tables/$tableId/waiter: own live reserved table, allowed types only, no ack on request, 30s cooldown (now - previous requestedAt >= 30000)", tables.$tableId.waiter[".write"].includes("newData.child('type').val() === 'water'") && tables.$tableId.waiter[".write"].includes("!newData.child('acknowledgedAt').exists()") && tables.$tableId.waiter[".write"].includes("now - data.child('requestedAt').val() >= 30000") && tables.$tableId.waiter[".write"].includes("now - root.child('tables').child($tableId).child('lastActivityAt').val() <= 10800000"));
     check("waiter child validate: requestedAt/acknowledgedAt integer within 60s; $other denied", tables.$tableId.waiter.requestedAt[".validate"].includes("newData.val() % 1 === 0") && tables.$tableId.waiter.acknowledgedAt[".validate"].includes("newData.val() >= now - 60000") && tables.$tableId.waiter.$other[".validate"] === false);
+    evidence("staff acknowledge path in sync.js", 'paths["tables/" + tableId + "/waiter/acknowledgedAt"] = api.serverTimestamp();');
+    check("static trace: staff acknowledge writes tables/{tableId}/waiter/acknowledgedAt, a descendant of the staff-granted /tables/$tableId node", syncRaw.includes('paths["tables/" + tableId + "/waiter/acknowledgedAt"] = api.serverTimestamp();'));
+    check("static trace: a customer cannot acknowledge (waiter rule requires own live session with no existing acknowledgedAt; the table branch also rejects a table that already carries a waiter)", tables.$tableId.waiter[".write"].includes("!newData.child('acknowledgedAt').exists()") && tables.$tableId[".write"].includes("!newData.child('waiter').exists()") && tables.$tableId.waiter[".write"].includes("child('sessionId').val() === auth.uid"));
+    check("static trace: staff writes are trusted (any acknowledgedAt integer within 60s of now; no customer actor can reach it)", tables.$tableId.waiter.acknowledgedAt[".validate"].includes("newData.isNumber() && newData.val() % 1 === 0 && newData.val() >= now - 60000 && newData.val() <= now + 60000"));
 
     evidence("orders read rule", orders[".read"]);
     check("/orders write false at collection; indexed on sessionId", orders[".write"] === false && JSON.stringify(orders[".indexOn"]) === JSON.stringify(["sessionId"]));

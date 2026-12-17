@@ -71,7 +71,7 @@ const state = {
   orders: {},               // normalized orders snapshot map
   connection: "local",
   cart: [],                 // Line[] for this seating
-  pending: null,            // pending submission for this seating (contract §7)
+  pending: null,            // pending submission for this seating (contract Â§7)
   expired: false,           // current seating is past SEATING_IDLE_HOURS
   sending: false,           // a submitOrder attempt is in flight
   confirmedAbsent: false,   // last timeout was followed by getOrder returning no order
@@ -85,7 +85,8 @@ const state = {
   soundEnabled: false,      // guest pressed the ready-chime toggle (default off)
   audioContext: null,
   tickHandle: null,
-  lastCartTouchAt: 0
+  lastCartTouchAt: 0,
+  lastSeatingOrderCount: 0
 };
 
 /* ---------- Small DOM helpers ---------- */
@@ -247,7 +248,7 @@ function changeLineQuantity(index, delta) {
   renderMenu();
   renderCartBar();
   if (state.cart.length === 0) {
-    // Removing the last item closes the review sheet and locks the Begin Order button (§16).
+    // Removing the last item closes the review sheet and locks the Begin Order button (Â§16).
     const sheet = byId("review-sheet");
     if (sheet && sheet.open) sheet.close();
     return true;
@@ -338,10 +339,21 @@ function subscribeToSync() {
   });
   watchOrders(function onOrders(orders) {
     state.orders = orders || {};
-    if (state.seatingId) {
-      renderTracker();
-      detectReadyAlerts();
+    if (!state.seatingId) return;
+    // Another tab of this same customer may have just placed this seating's order: when the number of
+    // orders in this seating GROWS and this tab is not the one sending, drop the stale cart so a second
+    // Confirm cannot silently create a duplicate purchase (H1 F-001). Status changes do not clear carts.
+    const ordersNow = seatingOrders();
+    const previousCount = Number.isInteger(state.lastSeatingOrderCount) ? state.lastSeatingOrderCount : 0;
+    if (ordersNow.length > previousCount && !state.sending && !state.pending && state.cart.length > 0) {
+      state.cart = [];
+      persistCart();
+      renderMenu();
+      renderCartBar();
     }
+    state.lastSeatingOrderCount = ordersNow.length;
+    renderTracker();
+    detectReadyAlerts();
   });
 }
 
@@ -374,7 +386,7 @@ async function runEntryFlow() {
   const table = tables[state.tableId];
   const hint = getUiHint();
 
-  // §11 one-table-per-customer rule (UI only): holding another live table means see staff.
+  // Â§11 one-table-per-customer rule (UI only): holding another live table means see staff.
   const heldElsewhere = findOtherHeldTable(tables, mySession, state.tableId);
   if (heldElsewhere !== null) {
     showInUse("You already hold " + tableLabel(heldElsewhere) + ". Please see staff to move tables.");
@@ -771,7 +783,7 @@ function buildMenuCard(item) {
   const hasModifiers = Array.isArray(item.modifierGroups) && item.modifierGroups.length > 0;
   const qty = itemQuantity(item.id);
   if (!hasModifiers && qty > 0) {
-    // Simple items (no modifiers): the card itself carries a direct −/+ stepper for the default line.
+    // Simple items (no modifiers): the card itself carries a direct âˆ’/+ stepper for the default line.
     actions.appendChild(buildCardStepper(item, qty));
   } else {
     const add = createEl("button", { className: "btn btn-primary", text: "+ Add", attrs: { type: "button", "data-action": "menu-add", "aria-label": "Add " + item.name } });
@@ -788,10 +800,10 @@ function buildMenuCard(item) {
   return card;
 }
 
-// Builds the −/+ stepper for a simple (no-modifier) item already in the cart.
+// Builds the âˆ’/+ stepper for a simple (no-modifier) item already in the cart.
 function buildCardStepper(item, qty) {
   const stepper = createEl("div", { className: "menu-stepper", attrs: { role: "group", "aria-label": item.name + " quantity" } });
-  const dec = createEl("button", { className: "btn btn-stepper", text: "−", attrs: { type: "button", "data-action": "menu-dec", "aria-label": "Remove one " + item.name } });
+  const dec = createEl("button", { className: "btn btn-stepper", text: "âˆ’", attrs: { type: "button", "data-action": "menu-dec", "aria-label": "Remove one " + item.name } });
   dec.addEventListener("click", function decItem() {
     let index = -1;
     for (let i = 0; i < state.cart.length; i++) {
@@ -910,7 +922,7 @@ function handleItemAdd() {
 
 /* ---------- Cart bar & begin order ---------- */
 
-// Returns true while a frozen pending submission is unresolved (cart editing must stay locked — §12).
+// Returns true while a frozen pending submission is unresolved (cart editing must stay locked — Â§12).
 function isEditingLocked() {
   return Boolean(state.pending && state.pending.frozen && !state.confirmedAbsent);
 }
@@ -978,7 +990,7 @@ function handleBeginOrder() {
 
 /* ---------- Pending-resume after refresh ---------- */
 
-// Handles a frozen pending submission found at load: verify with getOrder before anything else (§12.10).
+// Handles a frozen pending submission found at load: verify with getOrder before anything else (Â§12.10).
 async function resumeFrozenPending(pending) {
   const check = await verifyOrderExists(pending.orderKey);
   if (check === "exists") {
@@ -1097,7 +1109,7 @@ function buildReviewLine(line, index, locked) {
   row.appendChild(main);
 
   const controls = createEl("div", { className: "review-line-controls" });
-  const dec = createEl("button", { className: "btn btn-stepper", text: "−", attrs: { type: "button", "data-action": "review-dec", "aria-label": "Remove one " + line.name } });
+  const dec = createEl("button", { className: "btn btn-stepper", text: "âˆ’", attrs: { type: "button", "data-action": "review-dec", "aria-label": "Remove one " + line.name } });
   dec.disabled = locked;
   dec.addEventListener("click", function decReview() { changeLineQuantity(index, -1); });
   const qty = createEl("span", { className: "review-line-qty", text: String(line.qty) });
@@ -1152,8 +1164,15 @@ function syncSendingUI(sending) {
 // Handles Confirm & Send to Kitchen (fresh frozen payload flow).
 async function handleConfirmSend() {
   if (state.sending || state.expired) return;
-  const pending = state.pending;
-  if (!pending || pending.frozen) return;
+  // After a definite refusal the pending draft is discarded; a second Confirm must start a fresh key
+  // (H3 F-001: it used to return silently, leaving the failed state with no working next action).
+  let pending = state.pending;
+  if (pending && pending.frozen) return;
+  if (!pending) {
+    pending = { orderKey: createOrderKey(), orderId: null, frozen: null, savedAt: getServerNow() };
+    state.pending = pending;
+    savePendingSubmission(state.identity.sessionId, state.seatingId, pending);
+  }
   const kitchenNoteEl = byId("review-kitchen-note");
   const kitchenNote = sanitizeText(kitchenNoteEl ? kitchenNoteEl.value : "").slice(0, 200);
   if (state.cart.length === 0) { closeReviewSheet(); return; }
@@ -1210,7 +1229,7 @@ async function handleConfirmSend() {
   }
 }
 
-// Applies the outcome of one submitOrder attempt according to §12 steps 7–9.
+// Applies the outcome of one submitOrder attempt according to Â§12 steps 7–9.
 async function handleSubmitResult(result, pending) {
   if (result && result.success) {
     await finishOrderSuccess();
@@ -1264,7 +1283,7 @@ async function handleRetrySend() {
   }
 }
 
-// Success path (§12.7): clear cart + pending, close the sheet, show the tracker.
+// Success path (Â§12.7): clear cart + pending, close the sheet, show the tracker.
 async function finishOrderSuccess() {
   clearCart(state.identity.sessionId, state.seatingId);
   clearPendingSubmission(state.identity.sessionId, state.seatingId);

@@ -376,7 +376,12 @@ export function probeCounterLayout() {
   const cards = [...document.querySelectorAll(".kpi-card")].map((c) => {
     const r = c.getBoundingClientRect();
     const label = c.querySelector(".kpi-label");
-    return { right: Math.round(r.right), left: Math.round(r.left), labelClipped: label ? label.scrollWidth > label.clientWidth + 1 : null };
+    return {
+      right: Math.round(r.right),
+      left: Math.round(r.left),
+      label: label ? (label.textContent || "").trim() : "",
+      labelClipped: label ? label.scrollWidth > label.clientWidth + 1 : null
+    };
   });
   return {
     tabsDisplay: tabs ? getComputedStyle(tabs).display : "missing",

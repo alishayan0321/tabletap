@@ -1,4 +1,4 @@
-﻿/* ==========================================================================
+/* ==========================================================================
    TableTap — styles.css (B5 Design)
    Dark-only liquid-glass surfaces with light neumorphic depth.
    Styles the class vocabulary frozen in contract.md Â§9 plus the element ids
@@ -1612,6 +1612,148 @@ dialog > h2, dialog > .dialog-title, dialog > .section-title { margin: 0 0 12px;
   }
   .ready-banner, .waiter-call, .badge-status[data-status="pending"]::before, .sync-badge[data-sync="reconnecting"]::before { animation: none !important; }
   .menu-card:hover, .picker-card:hover { transform: none; }
+}
+
+/* ---------- Kitchen display (kitchen.html) ---------- */
+/* The cook-facing screen reuses the counter tokens and ticket vocabulary, but every ticket
+   is larger so it can be read from across the kitchen, and the board fills the page. */
+.kitchen-shell { max-width: 1500px; }
+.kitchen-shell a.btn { text-decoration: none; }
+/* #k-view is focused programmatically on entry for keyboard/screen-reader users; it is a
+   container, not a control, so it must not draw a focus ring around the whole page. */
+#k-view:focus, #k-view:focus-visible { outline: none; }
+.k-summary {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 12px;
+  margin-bottom: clamp(12px, 2vw, 20px);
+}
+.k-stat {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 12px 16px 10px;
+  border-radius: var(--r-lg);
+  border-left: 4px solid var(--border-strong);
+  min-width: 0;
+}
+.k-stat-new { border-left-color: var(--st-pending); }
+.k-stat-preparing { border-left-color: var(--st-preparing); }
+.k-stat-ready { border-left-color: var(--st-ready); }
+.k-stat-label { font-size: 0.78rem; font-weight: 600; letter-spacing: 0.02em; color: var(--text-soft); overflow-wrap: anywhere; }
+.k-stat-value { font-family: var(--font-mono); font-weight: 700; font-size: clamp(1.5rem, 1.1rem + 1.6vw, 2.2rem); line-height: 1.1; font-variant-numeric: tabular-nums; color: var(--text); }
+.k-stat-new .k-stat-value { color: #ffb1bf; }
+.k-stat-preparing .k-stat-value { color: #b6e9ff; }
+.k-stat-ready .k-stat-value { color: #a9f5d9; }
+
+.k-prep { padding: clamp(14px, 2vw, 20px); border-radius: var(--r-xl); margin-top: 0; }
+.k-prep .section-head { margin-bottom: 10px; }
+.k-prep-list { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 280px), 1fr)); gap: 8px; }
+.k-prep-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  gap: 2px 10px;
+  padding: 9px 12px;
+  border-radius: var(--r-md);
+  background: rgba(255, 255, 255, 0.045);
+  border: 1px solid var(--border);
+  min-width: 0;
+}
+.k-prep-qty {
+  font-family: var(--font-mono);
+  font-weight: 700;
+  font-size: 1.05rem;
+  color: var(--text-on-accent);
+  background: var(--accent);
+  border-radius: var(--r-pill);
+  padding: 1px 9px;
+  min-width: 40px;
+  text-align: center;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+.k-prep-main { display: flex; flex-direction: column; gap: 1px; min-width: 0; flex: 1 1 90px; }
+.k-prep-name { font-weight: 700; font-size: 0.98rem; color: var(--text); overflow-wrap: anywhere; }
+.k-prep-mods { font-size: 0.8rem; color: #ffd28a; overflow-wrap: anywhere; }
+.k-prep-tables { font-family: var(--font-mono); font-size: 0.76rem; color: var(--muted); margin-left: auto; padding-top: 3px; text-align: right; overflow-wrap: anywhere; }
+
+.k-board { display: grid; grid-template-columns: minmax(0, 1fr); gap: 14px; }
+.k-column {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 14px;
+  border-radius: var(--r-xl);
+  background: rgba(16, 18, 25, 0.6);
+  -webkit-backdrop-filter: var(--backdrop-blur);
+  backdrop-filter: var(--backdrop-blur);
+  border: 1px solid var(--border);
+  box-shadow: var(--shadow-panel);
+  min-width: 0;
+}
+.k-board[data-active-board="new"] .k-column:not([data-k-board="new"]),
+.k-board[data-active-board="preparing"] .k-column:not([data-k-board="preparing"]),
+.k-board[data-active-board="ready"] .k-column:not([data-k-board="ready"]) { display: none; }
+.k-column[data-k-board="new"] .column-title { color: #ffb1bf; }
+.k-column[data-k-board="preparing"] .column-title { color: #b6e9ff; }
+.k-column[data-k-board="ready"] .column-title { color: #a9f5d9; }
+.k-col-body { display: flex; flex-direction: column; gap: 12px; }
+
+.k-ticket { gap: 8px; padding: 15px 15px 16px 18px; border-radius: var(--r-lg); }
+.k-ticket-head { gap: 6px 10px; }
+.k-ticket .ticket-id { font-size: 1.15rem; }
+.k-ticket-table { font-size: 0.86rem; padding: 3px 11px; color: var(--text); background: rgba(255, 255, 255, 0.1); }
+.k-ticket .ticket-timer { font-size: 0.95rem; padding: 3px 10px; }
+.k-ticket-lines { gap: 2px; font-size: 1.12rem; line-height: 1.4; }
+.k-ticket-line { padding: 7px 0; gap: 2px; }
+.k-ticket-line .ticket-line-qty { font-size: 1.2rem; }
+.k-ticket-line .ticket-line-name { font-weight: 700; }
+.k-ticket-line .ticket-line-mods { font-size: 0.94rem; }
+.k-ticket-line .ticket-line-note { font-size: 0.94rem; }
+.k-ticket .ticket-kitchen-note { font-size: 0.98rem; padding: 9px 12px; }
+.k-ticket-actions { margin-top: 6px; }
+.k-ticket-actions [data-action="next-status"] { min-height: 56px; font-size: 1.02rem; border-radius: var(--r-md); }
+.k-ticket-done { font-size: 0.86rem; font-style: italic; }
+
+/* Tablet and kitchen-screen widths: tickets side by side and all three columns visible. */
+@media (min-width: 760px) {
+  .k-col-body { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 320px), 1fr)); gap: 12px; align-items: start; }
+}
+@media (min-width: 1100px) {
+  .k-tabs { display: none; }
+  .k-board { grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 16px; align-items: start; }
+  .k-board[data-active-board] .k-column { display: flex !important; }
+  /* Stretch overrides the grid's align-items:start so tickets fill their column width. */
+  .k-col-body { display: flex; flex-direction: column; gap: 12px; align-items: stretch; }
+  .k-ticket .ticket-id { font-size: 1.3rem; }
+  .k-ticket-lines { font-size: 1.24rem; }
+  .k-ticket-line .ticket-line-qty { font-size: 1.32rem; }
+  .k-ticket-line .ticket-line-mods, .k-ticket-line .ticket-line-note { font-size: 1.02rem; }
+  .k-ticket .ticket-timer { font-size: 1.05rem; }
+  .k-ticket-table { font-size: 0.95rem; }
+  .k-ticket-actions [data-action="next-status"] { min-height: 62px; font-size: 1.08rem; }
+}
+
+@media (max-width: 479px) {
+  .k-stat { padding: 10px 12px 8px; }
+  .k-stat-label { font-size: 0.72rem; }
+  .k-stat-value { font-size: 1.5rem; }
+  .k-column { padding: 12px; border-radius: var(--r-lg); }
+  .k-ticket-lines { font-size: 1.02rem; }
+  .k-ticket .ticket-id { font-size: 1.02rem; }
+}
+
+/* Printing gives the cook a plain sheet: chrome hidden, all three columns stacked, dark panels light. */
+@media print {
+  #k-topbar, .kitchen-tabs, #k-btn-sound, #k-btn-print, #k-btn-logout, #k-link-counter { display: none !important; }
+  .k-board[data-active-board] .k-column { display: flex !important; }
+  .k-board { display: block; }
+  .k-board .k-column { display: flex !important; background: #fff; border: 1px solid #bbb; box-shadow: none; backdrop-filter: none; padding: 10px 0 12px; }
+  .k-col-body { display: flex; flex-direction: column; }
+  .k-stat, .k-prep, .k-ticket { background: #fff; color: #111; box-shadow: none; backdrop-filter: none; border-color: #bbb; }
+  .k-ticket { break-inside: avoid; }
+  .k-stat-label, .k-stat-value, .k-prep-name, .k-prep-tables, .k-prep-mods, .k-ticket-done, .ticket-line-name, .ticket-line-mods, .ticket-line-note, .ticket-line-qty, .ticket-table, .ticket-id, .ticket-timer, .ticket-kitchen-note, .column-title { color: #111 !important; }
 }
 
 /* ---------- 27. Print (plain, light) ---------- */

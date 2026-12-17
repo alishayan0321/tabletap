@@ -1,0 +1,149 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#07080b">
+  <title>TableTap — Kitchen</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&family=JetBrains+Mono:wght@400;500;700&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="./styles.css">
+</head>
+<body>
+  <!-- File-guard warning: hidden over HTTP/HTTPS; the tiny plain script after it reveals it for file:// -->
+  <div id="file-warning" class="file-warning" hidden role="alert">
+    <strong>Open this page through a small web server, not by double-clicking the file.</strong>
+    <span>In the project folder run <code>python -m http.server 8000</code>, then open <code>http://localhost:8000/kitchen.html</code> in your browser. The counter page is at <code>http://localhost:8000/counter.html</code>.</span>
+  </div>
+  <script>
+    // The warning div sits above this script, so the element exists by the time this runs.
+    if (location.protocol === "file:") {
+      document.getElementById("file-warning").hidden = false;
+    }
+  </script>
+
+  <div id="kitchen-app" class="app-shell counter-shell kitchen-shell">
+
+    <!-- Start-up error view: shown when sync could not start (corrupt local data or cloud failure). -->
+    <section id="k-sync-error" class="section error-panel glass-panel" role="alert" hidden>
+      <h1 id="k-sync-error-title" class="section-title">Kitchen display could not start</h1>
+      <p id="k-sync-error-text" class="error-text"></p>
+      <div class="dialog-actions">
+        <button type="button" id="k-btn-retry" class="btn btn-primary">Try again</button>
+      </div>
+      <p class="dialog-note">Saved local data is never overwritten automatically. If the message says it is unreadable, reset it from the customer page or clear this site's storage, then reload.</p>
+    </section>
+
+    <!-- Staff unlock view: shown on a device that has not signed in as staff yet. -->
+    <section id="k-login" class="section login-view" hidden>
+      <div class="login-card glass-panel">
+        <p class="brand-kicker" id="k-login-brand">TableTap</p>
+        <h1 id="k-login-title" class="section-title">Kitchen display</h1>
+        <form id="k-login-form" class="login-form" novalidate autocomplete="off">
+          <div class="form-field" id="k-login-email-field">
+            <label class="field-label" id="k-login-email-label" for="k-login-email">Staff email</label>
+            <input class="field-input" type="email" id="k-login-email" name="email" autocomplete="username" inputmode="email" autocapitalize="none" spellcheck="false">
+          </div>
+          <div class="form-field" id="k-login-password-field">
+            <label class="field-label" id="k-login-password-label" for="k-login-password">PIN</label>
+            <input class="field-input" type="password" id="k-login-password" name="password" autocomplete="current-password">
+          </div>
+          <p id="k-login-error" class="error-text" role="alert" aria-live="polite"></p>
+          <button type="submit" id="k-btn-login" class="btn btn-primary btn-block">Enter Kitchen</button>
+          <p id="k-login-hint" class="field-hint muted">Local Mode: the PIN is only a convenience, not real security. Data stays in this browser on this device.</p>
+        </form>
+      </div>
+    </section>
+
+    <!-- Kitchen view: hidden until staff sign-in succeeds. -->
+    <main id="k-view" tabindex="-1" hidden>
+      <header id="k-topbar" class="counter-topbar sticky-top glass-panel">
+        <div class="topbar-brand">
+          <span class="brand-mark" id="k-brand">TableTap</span>
+          <span class="topbar-subtitle muted">Kitchen display</span>
+        </div>
+        <div class="topbar-status">
+          <span id="k-clock" class="clock" aria-label="Server clock">--:--</span>
+          <span id="k-sync" class="sync-badge" data-sync="local" role="status" aria-live="polite">Local (this browser only)</span>
+        </div>
+        <div class="topbar-actions">
+          <button type="button" id="k-btn-sound" class="btn btn-ghost" aria-pressed="false" aria-label="Sound alerts: off" title="Toggle the new-order chime">Sound: Off</button>
+          <button type="button" id="k-btn-print" class="btn btn-ghost" aria-label="Print tickets">Print</button>
+          <a id="k-link-counter" class="btn btn-ghost" href="./counter.html">Counter</a>
+          <button type="button" id="k-btn-logout" class="btn btn-ghost">Log out</button>
+        </div>
+      </header>
+
+      <div id="k-live" class="sr-only" aria-live="polite" role="status"></div>
+
+      <!-- Counts for the three ticket columns; values are written by kitchen.js. -->
+      <section id="k-summary" class="k-summary" aria-label="Kitchen at a glance">
+        <div class="k-stat glass-panel k-stat-new">
+          <span class="k-stat-label">Waiting to start</span>
+          <span class="k-stat-value" id="k-count-new">0</span>
+        </div>
+        <div class="k-stat glass-panel k-stat-preparing">
+          <span class="k-stat-label">Cooking now</span>
+          <span class="k-stat-value" id="k-count-preparing">0</span>
+        </div>
+        <div class="k-stat glass-panel k-stat-ready">
+          <span class="k-stat-label">Ready at the pass</span>
+          <span class="k-stat-value" id="k-count-ready">0</span>
+        </div>
+      </section>
+
+      <!-- Prep list: every dish not yet marked ready, added up across tables. -->
+      <section id="k-prep-section" class="section glass-panel k-prep" aria-labelledby="k-prep-heading">
+        <div class="section-head">
+          <h2 class="section-title" id="k-prep-heading">To prepare now</h2>
+          <p class="muted section-subtitle">Dishes from orders still waiting or cooking, added up per size and options. Ready orders are left out.</p>
+        </div>
+        <div id="k-prep-list" class="k-prep-list"></div>
+        <p id="k-prep-empty" class="empty-state muted">Nothing to prepare right now. New orders appear here automatically.</p>
+      </section>
+
+      <!-- Live tickets: New, Preparing and Ready; narrow screens show the column picked in the tabs. -->
+      <section id="k-board-section" class="section" aria-labelledby="k-board-heading">
+        <div class="section-head">
+          <h2 class="section-title" id="k-board-heading">Tickets</h2>
+          <p class="muted section-subtitle">Oldest orders first. The timer turns amber at the warning limit and red at the critical limit.</p>
+        </div>
+        <div id="k-tabs" class="kitchen-tabs" role="tablist" aria-label="Choose a ticket column">
+          <button type="button" class="pill is-active" role="tab" id="k-tab-new" data-k-board-tab="new" aria-selected="true" aria-controls="k-col-new">New</button>
+          <button type="button" class="pill" role="tab" id="k-tab-preparing" data-k-board-tab="preparing" aria-selected="false" aria-controls="k-col-preparing">Preparing</button>
+          <button type="button" class="pill" role="tab" id="k-tab-ready" data-k-board-tab="ready" aria-selected="false" aria-controls="k-col-ready">Ready</button>
+        </div>
+        <div id="k-board" class="k-board" data-active-board="new">
+          <section class="k-column" data-k-board="new" role="tabpanel" aria-labelledby="k-tab-new">
+            <header class="column-head">
+              <h3 class="column-title">New</h3>
+              <span class="column-count" id="k-col-count-new" aria-label="Orders waiting to start">0</span>
+            </header>
+            <div id="k-col-new" class="k-col-body"></div>
+            <p class="column-empty muted" id="k-empty-new" hidden>Nothing new yet. Tickets appear the moment a guest confirms an order.</p>
+          </section>
+          <section class="k-column" data-k-board="preparing" role="tabpanel" aria-labelledby="k-tab-preparing">
+            <header class="column-head">
+              <h3 class="column-title">Preparing</h3>
+              <span class="column-count" id="k-col-count-preparing" aria-label="Orders being prepared">0</span>
+            </header>
+            <div id="k-col-preparing" class="k-col-body"></div>
+            <p class="column-empty muted" id="k-empty-preparing" hidden>Nothing is being prepared.</p>
+          </section>
+          <section class="k-column" data-k-board="ready" role="tabpanel" aria-labelledby="k-tab-ready">
+            <header class="column-head">
+              <h3 class="column-title">Ready</h3>
+              <span class="column-count" id="k-col-count-ready" aria-label="Orders ready to hand over">0</span>
+            </header>
+            <div id="k-col-ready" class="k-col-body"></div>
+            <p class="column-empty muted" id="k-empty-ready" hidden>Nothing is waiting at the pass.</p>
+          </section>
+        </div>
+      </section>
+    </main>
+  </div>
+
+  <script type="module" src="./kitchen.js"></script>
+</body>
+</html>
